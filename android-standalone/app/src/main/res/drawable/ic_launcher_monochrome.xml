@@ -3,30 +3,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Monochrome DuetTone mark for themed icons -->
     <path
-        android:pathData="M41,33 H53 A21,21 0 0 1 53,75 H41 Z"
-        android:fillColor="@android:color/transparent"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="7.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M51.5,51.1 V56.9"
-        android:fillColor="@android:color/transparent"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.2"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M57.5,45.1 V62.9"
-        android:fillColor="@android:color/transparent"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.2"
-        android:strokeLineCap="round" />
-    <path
-        android:pathData="M63.5,49.1 V58.9"
-        android:fillColor="@android:color/transparent"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="4.2"
-        android:strokeLineCap="round" />
+        android:pathData="M56.00,28.00 L59.91,28.31 L63.73,29.22 L67.35,30.72 L70.69,32.77 L73.68,35.32 L76.23,38.31 L78.28,41.65 L79.78,45.27 L80.69,49.09 L81.00,53.00 L81.00,58.00 L80.69,61.91 L79.78,65.73 L78.28,69.35 L76.23,72.69 L73.68,75.68 L70.69,78.23 L67.35,80.28 L63.73,81.78 L59.91,82.69 L56.00,83.00 L52.00,83.00 L48.09,82.69 L44.27,81.78 L40.65,80.28 L37.31,78.23 L34.32,75.68 L31.77,72.69 L29.72,69.35 L28.22,65.73 L27.31,61.91 L27.00,58.00 L27.00,53.00 L27.31,49.09 L28.22,45.27 L29.72,41.65 L31.77,38.31 L34.32,35.32 L37.31,32.77 L40.65,30.72 L44.27,29.22 L48.09,28.31 L52.00,28.00 Z M45.08,50.08 L44.81,49.23 L44.73,48.33 L44.86,47.45 L45.18,46.61 L45.68,45.87 L46.33,45.25 L47.11,44.80 L47.96,44.53 L48.85,44.46 L49.74,44.58 L50.57,44.90 L51.32,45.40 L51.93,46.06 L52.39,46.83 L55.72,54.32 L55.99,55.17 L56.07,56.07 L55.94,56.95 L55.62,57.79 L55.12,58.53 L54.47,59.15 L53.69,59.60 L52.84,59.87 L51.95,59.94 L51.06,59.82 L50.23,59.50 L49.48,59.00 L48.87,58.34 L48.41,57.57 Z M58.30,42.84 L58.06,42.10 L58.00,41.32 L58.11,40.54 L58.39,39.81 L58.83,39.16 L59.40,38.62 L60.07,38.22 L60.82,37.99 L61.60,37.92 L62.38,38.03 L63.11,38.31 L63.76,38.75 L64.30,39.32 L64.69,40.00 L67.70,46.76 L67.94,47.50 L68.00,48.28 L67.89,49.06 L67.61,49.79 L67.17,50.44 L66.60,50.98 L65.93,51.38 L65.18,51.61 L64.40,51.68 L63.62,51.57 L62.89,51.29 L62.24,50.85 L61.70,50.28 L61.31,49.60 Z"
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd" />
 </vector>

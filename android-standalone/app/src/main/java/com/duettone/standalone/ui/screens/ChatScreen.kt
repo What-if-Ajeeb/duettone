@@ -125,6 +125,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Refresh
@@ -213,6 +214,8 @@ import com.duettone.standalone.ui.AppUiState
 import com.duettone.standalone.ui.ConnectionState
 import com.duettone.standalone.ui.MainViewModel
 import com.duettone.standalone.ui.SetupStep
+import com.duettone.standalone.ui.components.ClaudeTopBar
+import com.duettone.standalone.ui.components.ClaudeTopBarButton
 import com.duettone.standalone.ui.components.DiffViewMode
 import com.duettone.standalone.ui.components.MarkdownText
 import com.duettone.standalone.ui.components.OpenCodeDiffView
@@ -937,6 +940,13 @@ fun ChatScreen(
         childSubagents.filter { it.id in state.activeSessionIds }
     }
 
+    var showChatOptions by remember { mutableStateOf(false) }
+    val globalMemOn by com.duettone.standalone.data.MemoryManager.globalEnabled.collectAsStateWithLifecycle()
+    val disabledMemSessions by com.duettone.standalone.data.MemoryManager.disabledSessionIds.collectAsStateWithLifecycle()
+    val newChatMemOn by com.duettone.standalone.data.MemoryManager.newChatMemoryEnabled.collectAsStateWithLifecycle()
+    val activeRootSid = state.currentSession?.let { s -> s.parentID?.takeIf { it.isNotBlank() } ?: s.id }
+    val sessionMemOn = globalMemOn && (if (activeRootSid == null) newChatMemOn else activeRootSid !in disabledMemSessions)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -944,100 +954,34 @@ fun ChatScreen(
             .statusBarsPadding()
             .imePadding(),
     ) {
-        // Claude-style Top Bar with Menu (or Back when inside a subagent) on left, Title in center, Diff + New Chat on right
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (parentSessionId != null) {
-                CircularChromeButton(onClick = { vm.returnToParentSession() }) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to Main Chat",
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            } else {
-                CircularChromeButton(onClick = onOpenDrawer) {
-                    Icon(Icons.Rounded.Menu, contentDescription = "Sessions", tint = colors.onSurface, modifier = Modifier.size(21.dp))
-                }
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 10.dp)
-                    .graphicsLayer {
-                        translationX = transitionOffsetX.value * 0.45f
-                        alpha = transitionAlpha.value
-                    },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = state.currentSession?.title?.ifBlank { "New Chat" } ?: "New Chat",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        ClaudeTopBar(
+            title = state.currentSession?.title?.ifBlank { "New Chat" } ?: "New Chat",
+            subtitle = if (parentSessionId != null) "Subagent" else null,
+            titleModifier = Modifier.graphicsLayer {
+                translationX = transitionOffsetX.value * 0.45f
+                alpha = transitionAlpha.value
+            },
+            navigationIcon = {
                 if (parentSessionId != null) {
-                    Text(
-                        text = "Subagent",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.primary,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
+                    ClaudeTopBarButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back to Main Chat",
+                        onClick = { vm.returnToParentSession() },
+                        iconSize = 21.dp,
+                    )
+                } else {
+                    ClaudeTopBarButton(
+                        icon = Icons.Rounded.Menu,
+                        contentDescription = "Sessions",
+                        onClick = onOpenDrawer,
                     )
                 }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val globalMemOn by com.duettone.standalone.data.MemoryManager.globalEnabled.collectAsStateWithLifecycle()
-                val disabledMemSessions by com.duettone.standalone.data.MemoryManager.disabledSessionIds.collectAsStateWithLifecycle()
-                val newChatMemOn by com.duettone.standalone.data.MemoryManager.newChatMemoryEnabled.collectAsStateWithLifecycle()
-                val activeRootSid = state.currentSession?.let { s -> s.parentID?.takeIf { it.isNotBlank() } ?: s.id }
-                val sessionMemOn = globalMemOn && (if (activeRootSid == null) newChatMemOn else activeRootSid !in disabledMemSessions)
-                CircularChromeButton(
-                    onClick = {
-                        if (!globalMemOn) {
-                            vm.showToast("Memory is OFF in Settings > Memory & Automation")
-                        } else {
-                            val nextOn = com.duettone.standalone.data.MemoryManager.toggleSessionMemory(context, activeRootSid)
-                            vm.showToast(if (nextOn) "Memory ON for this chat" else "Memory OFF for this chat (incognito)")
-                        }
-                    },
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Psychology,
-                        contentDescription = if (sessionMemOn) "Disable memory for this chat" else "Enable memory for this chat",
-                        tint = if (sessionMemOn) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-                CircularChromeButton(
-                    onClick = {
-                        val next = !autoSpeakEnabled
-                        com.duettone.standalone.data.EdgeTtsManager.setAutoSpeakEnabled(context, next)
-                        vm.showToast(if (next) "Auto voice replies ON" else "Auto voice replies muted")
-                    },
-                ) {
-                    Icon(
-                        imageVector = if (autoSpeakEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                        contentDescription = if (autoSpeakEnabled) "Mute auto voice replies" else "Enable auto voice replies",
-                        tint = if (autoSpeakEnabled) colors.primary else colors.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+            },
+            actions = {
                 val canNew = !state.isBlankChat
-                CircularChromeButton(
+                ClaudeTopBarButton(
+                    icon = Icons.Rounded.EditNote,
+                    contentDescription = "New Chat",
                     onClick = {
                         if (canNew) {
                             com.duettone.standalone.data.EdgeTtsManager.resetAutoSpeakForNewChat()
@@ -1046,16 +990,116 @@ fun ChatScreen(
                         }
                     },
                     enabled = canNew,
-                ) {
-                    Icon(
-                        Icons.Rounded.EditNote,
-                        contentDescription = "New Chat",
-                        tint = if (canNew) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.size(21.dp),
+                    tint = if (canNew) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                    iconSize = 22.dp,
+                )
+                Box {
+                    ClaudeTopBarButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = "Chat options",
+                        onClick = { showChatOptions = true },
+                        tint = colors.onSurfaceVariant,
                     )
+                    DropdownMenu(
+                        expanded = showChatOptions,
+                        onDismissRequest = { showChatOptions = false },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = colors.surfaceVariant,
+                        modifier = Modifier
+                            .widthIn(min = 260.dp)
+                            .border(1.dp, colors.outline, RoundedCornerShape(18.dp)),
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Memory for this chat",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        text = when {
+                                            !globalMemOn -> "Disabled in Settings > Memory & Automation"
+                                            sessionMemOn -> "On · remembers this chat"
+                                            else -> "Off · incognito"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Psychology,
+                                    contentDescription = null,
+                                    tint = if (sessionMemOn) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            trailingIcon = {
+                                if (sessionMemOn) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Memory on",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                showChatOptions = false
+                                if (!globalMemOn) {
+                                    vm.showToast("Memory is OFF in Settings > Memory & Automation")
+                                } else {
+                                    val nextOn = com.duettone.standalone.data.MemoryManager.toggleSessionMemory(context, activeRootSid)
+                                    vm.showToast(if (nextOn) "Memory ON for this chat" else "Memory OFF for this chat (incognito)")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Auto voice replies",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        text = if (autoSpeakEnabled) "On · replies are spoken aloud" else "Off · muted",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (autoSpeakEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                                    contentDescription = null,
+                                    tint = if (autoSpeakEnabled) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            trailingIcon = {
+                                if (autoSpeakEnabled) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "Auto voice replies on",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(19.dp),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                showChatOptions = false
+                                val next = !autoSpeakEnabled
+                                com.duettone.standalone.data.EdgeTtsManager.setAutoSpeakEnabled(context, next)
+                                vm.showToast(if (next) "Auto voice replies ON" else "Auto voice replies muted")
+                            },
+                        )
+                    }
                 }
-            }
-        }
+            },
+        )
 
         // Main Claude Rounded-Top Surface Sheet (flows seamlessly all the way to bottom edge)
         Surface(

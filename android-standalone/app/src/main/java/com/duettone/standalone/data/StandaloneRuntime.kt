@@ -43,7 +43,7 @@ class StandaloneRuntime(private val context: Context) {
 
     companion object {
         private const val PROOT_DISTRO_RELEASES_API =
-            "https://api.github.com/repos/termux/proot-distro/releases?per_page=30"
+            "https://api.github.com/repos/termux/proot-distro/releases"
         private const val OPENCODE_LINUX_RELEASE_API =
             "https://api.github.com/repos/anomalyco/opencode/releases/latest"
 
@@ -1341,29 +1341,43 @@ esac
     }
 
     private fun fetchDebianRootfsUrl(): Pair<String, String>? {
-        val req = Request.Builder()
-            .url(PROOT_DISTRO_RELEASES_API)
-            .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "DuetTone-Android-Standalone")
-            .build()
-        http.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("GitHub API returned HTTP ${resp.code}")
-            val arr = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonArray
-            for (rel in arr) {
-                val obj = rel.jsonObject
-                val tag = obj["tag_name"]?.jsonPrimitive?.content.orEmpty()
-                val assets = obj["assets"]?.jsonArray ?: continue
-                for (asset in assets) {
-                    val aObj = asset.jsonObject
-                    val name = aObj["name"]?.jsonPrimitive?.content.orEmpty()
-                    val dl = aObj["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
-                    if (name.startsWith("debian-") && name.contains("aarch64") && name.endsWith(".tar.xz") && dl.isNotBlank()) {
-                        return tag to dl
+        // proot-distro v5+ stopped publishing rootfs assets on GitHub releases.
+        // The newest Debian rootfs lives on an older release page, so paginate
+        // until all releases have been checked.
+        var page = 1
+        while (page <= 10) {
+            val req = Request.Builder()
+                .url("$PROOT_DISTRO_RELEASES_API?per_page=100&page=$page")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "DuetTone-Android-Standalone")
+                .build()
+            var found: Pair<String, String>? = null
+            var hasMore = false
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("GitHub API returned HTTP ${resp.code}")
+                val arr = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonArray
+                hasMore = arr.size >= 100
+                for (rel in arr) {
+                    val obj = rel.jsonObject
+                    val tag = obj["tag_name"]?.jsonPrimitive?.content.orEmpty()
+                    val assets = obj["assets"]?.jsonArray ?: continue
+                    for (asset in assets) {
+                        val aObj = asset.jsonObject
+                        val name = aObj["name"]?.jsonPrimitive?.content.orEmpty()
+                        val dl = aObj["browser_download_url"]?.jsonPrimitive?.content.orEmpty()
+                        if (name.startsWith("debian-") && name.contains("aarch64") && name.endsWith(".tar.xz") && dl.isNotBlank()) {
+                            found = tag to dl
+                            break
+                        }
                     }
+                    if (found != null) break
                 }
             }
-            return null
+            if (found != null) return found
+            if (!hasMore) break
+            page++
         }
+        return null
     }
 
     private fun fetchLatestReleaseAssetWithTag(

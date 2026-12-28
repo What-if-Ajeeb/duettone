@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# termux-opencode installer — installs the latest (or pinned) v2 `opencode`
+# DuetTone installer — installs the latest (or pinned) v2 `opencode`
 # release package for Termux on Android (AArch64).
 #
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash
-#   curl -fsSL .../install.sh | bash -s -- -v 2.4.5
+#   curl -fsSL .../install.sh | bash -s -- -v 2.6.6
 #
 # Upgrade-only policy: downgrading to an older version than what is currently
 # installed is not supported. `--reinstall` forces a reinstall of the same
@@ -80,12 +80,12 @@ banner() {
 	_box_top "$C_CYAN"
 	if (( INNER_W >= 44 )); then
 		_box_row "$C_CYAN" \
-			"termux-opencode · native OpenCode" \
-			"${C_BOLD}termux-opencode${C_OFF} ${C_DIM}·${C_OFF} native OpenCode"
+			"DuetTone · native OpenCode" \
+			"${C_BOLD}DuetTone${C_OFF} ${C_DIM}·${C_OFF} native OpenCode"
 	else
 		_box_row "$C_CYAN" \
-			"termux-opencode" \
-			"${C_BOLD}termux-opencode${C_OFF}"
+			"DuetTone" \
+			"${C_BOLD}DuetTone${C_OFF}"
 	fi
 	_box_bottom "$C_CYAN"
 	printf '\n'
@@ -101,6 +101,15 @@ die()  { printf '%b✗ Error:%b %s\n' "$C_RED" "$C_OFF" "$1" >&2; exit 1; }
 run_step() {
 	local label="$1"
 	shift
+	# Package transactions can temporarily replace the libraries used by
+	# sleep, date and other coreutils. Wait in the foreground using Bash
+	# alone, keeping stdin isolated and propagating pkg's exact status.
+	if [[ "$1" == pkg ]]; then
+		step "$label"
+		"$@" < /dev/null || return "$?"
+		ok "$label"
+		return 0
+	fi
 	local log_file
 	log_file="$(mktemp "${TMPDIR:-/data/data/com.termux/files/usr/tmp}/termux-opencode-step.XXXXXX")"
 	local t0 rc=0
@@ -117,7 +126,8 @@ run_step() {
 			printf '\r\033[K%b%s%b %s %b(%ds)%b' \
 				"$C_CYAN" "${frames[i]}" "$C_OFF" "$label" "$C_DIM" "$elapsed" "$C_OFF"
 			i=$(( (i + 1) % ${#frames[@]} ))
-			sleep 0.1
+			# Lose the animation, never the child's status or the wait.
+			sleep 0.1 2>/dev/null || break
 		done
 		wait "$pid" || rc=$?
 		now="$(date +%s 2>/dev/null || echo "$t0")"
@@ -181,7 +191,7 @@ usage() {
 	echo "Usage: install.sh [-v <version>] [-r|--reinstall]   (default: latest release)"
 	echo "  -v: install a specific v2 version (upgrade-only; downgrades are blocked)"
 	echo "  -r: reinstall even when already on the same version"
-	echo "Example: install.sh -v 2.4.5"
+	echo "Example: install.sh -v 2.6.6"
 }
 
 VERSION=""
@@ -210,7 +220,10 @@ case "$(uname -m)" in
 esac
 
 run_step "Updating Termux package lists" pkg update
-run_step "Ensuring required packages (curl, ca-certificates)" pkg install -y curl ca-certificates
+# Upgrade coreutils together with curl so apt resolves the matching OpenSSL
+# packages, including openssl3 on repositories with split compatibility libs.
+run_step "Ensuring required packages (curl, ca-certificates, coreutils)" \
+	pkg install -y curl ca-certificates coreutils
 
 # Drop the stale third-party apt source left by the old upstream installer:
 # it serves no packages and only slows updates. Releases come only from
@@ -242,11 +255,18 @@ ok "Target version: $VERSION"
 # Upgrade-only check:
 # - Same version: skip unless --reinstall is passed.
 # - Older than installed: always block (downgrades are not supported).
-INSTALLED="$(dpkg-query -W -f='${Version}' opencode 2>/dev/null || true)"
-if [[ -n "$INSTALLED" && "$INSTALLED" == "$VERSION" && "$REINSTALL" != "1" ]]; then
+INSTALLED="$(dpkg-query -W -f='${Version}' termux-opencode 2>/dev/null || true)"
+# Self-heal: an install from before the apt pin existed has no pin file.
+# Reinstall the same version so postinst applies the pin (delivers the
+# protection to existing users; fresh installs always get it from postinst).
+PIN_FILE="$TERMUX_PREFIX/etc/apt/preferences.d/99-termux-opencode"
+if [[ -n "$INSTALLED" && "$INSTALLED" == "$VERSION" && "$REINSTALL" != "1" && -f "$PIN_FILE" ]]; then
 	ok "Already on opencode $INSTALLED — nothing to do"
 	info "Run with --reinstall to force a reinstall of the same version"
 	exit 0
+fi
+if [[ -n "$INSTALLED" && "$INSTALLED" == "$VERSION" && "$REINSTALL" != "1" ]]; then
+	info "Existing install predates the apt pin — reinstalling $VERSION to apply it"
 fi
 if [[ -n "$INSTALLED" && "$INSTALLED" != "$VERSION" ]]; then
 	_NEWEST="$(printf '%s\n%s\n' "$INSTALLED" "$VERSION" | sort -V | tail -n1)"
@@ -259,7 +279,7 @@ if [[ -n "$INSTALLED" && "$INSTALLED" != "$VERSION" ]]; then
 	fi
 fi
 
-DEB="opencode_${VERSION}_aarch64.deb"
+DEB="termux-opencode_${VERSION}_aarch64.deb"
 BASE_URL="https://github.com/$REPO/releases/download/opencode-$VERSION"
 WORKDIR="$(mktemp -d "${TMPDIR:-/data/data/com.termux/files/usr/tmp}/termux-opencode-install.XXXXXX")"
 trap 'rm -rf "$WORKDIR"' EXIT
@@ -280,6 +300,15 @@ ok "Checksum verified"
 
 if dpkg-query -W -f='${Status}' opencode1 2>/dev/null | grep -q "ok installed"; then
 	run_step "Removing legacy opencode1 package (data kept)" dpkg -r opencode1
+fi
+
+# Name migration: an installed package literally named `opencode` is either
+# Termux repository's opencode or our pre-rename package. Remove it so the
+# new `termux-opencode` package takes over cleanly (its Conflicts/Replaces
+# would force the same swap; doing it here keeps the step visible). User
+# data under ~/.config|~/.local/share/opencode is never touched.
+if [[ -z "$INSTALLED" ]] && dpkg-query -W -f='${Status}' opencode 2>/dev/null | grep -q "ok installed"; then
+	run_step "Replacing existing opencode package with termux-opencode" dpkg -r opencode
 fi
 
 run_step "Installing $DEB" dpkg -i "$DEB"

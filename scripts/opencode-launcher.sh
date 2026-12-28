@@ -99,7 +99,7 @@ _termux_opencode_update_notice() {
 	fi
 	case "$_last" in ''|*[!0-9]*) _last=0 ;; esac
 	if [ "$_now" -ge "$((_last + 86400))" ]; then
-		_response="$(curl -fsSL --max-time 3 https://api.github.com/repos/DARKBOYJYOTI/termux-opencode/releases/latest < /dev/null 2>/dev/null)" || _response=""
+		_response="$(curl -fsSL --max-time 3 https://api.github.com/repos/What-if-Ajeeb/duettone/releases/latest < /dev/null 2>/dev/null)" || _response=""
 		_tag="$(printf '%s\n' "$_response" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1)"
 		case "$_tag" in
 			opencode-*) _latest="${_tag#opencode-}" ;;
@@ -132,7 +132,7 @@ _termux_opencode_update_notice() {
 					;;
 			esac
 		else
-			printf 'Run: opencode upgrade  (or: https://github.com/DARKBOYJYOTI/termux-opencode/releases)\n' >&2
+			printf 'Run: opencode upgrade  (or: https://github.com/What-if-Ajeeb/duettone/releases)\n' >&2
 		fi
 	fi
 	return 0

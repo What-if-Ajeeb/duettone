@@ -1347,7 +1347,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
                     .build()
                 val req = okhttp3.Request.Builder()
-                    .url("https://api.github.com/repos/DARKBOYJYOTI/termux-opencode/releases?per_page=15")
+                    .url("https://api.github.com/repos/What-if-Ajeeb/duettone/releases?per_page=15")
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "DuetTone-Android")
                     .build()

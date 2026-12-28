@@ -200,7 +200,7 @@ object TermuxBridge {
             _oc_bar 35 "Installing required tools (curl)..."
             pkg install -y curl
             _oc_bar 60 "Downloading & installing OpenCode..."
-            if curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash$flag; then
+            if curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash$flag; then
               _oc_bar 95 "Verifying OpenCode installation..."
               if command -v opencode >/dev/null 2>&1 || [ -x /data/data/com.termux/files/usr/bin/opencode ]; then
                 VER=${'$'}(opencode --version 2>/dev/null | head -n 1)

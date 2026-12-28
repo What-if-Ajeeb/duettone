@@ -1182,7 +1182,7 @@ fun SettingsScreen(
                                         color = colors.onSurface,
                                     )
                                     Text(
-                                        "Periodically checks HEARTBEAT.md. Replies [SILENT] when nothing needs attention.",
+                                        "Runs the Proactive agent on HEARTBEAT.md in the background. Replies [SILENT] when nothing needs attention.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -1254,6 +1254,24 @@ fun SettingsScreen(
                                     }) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit HEARTBEAT.md", tint = colors.primary, modifier = Modifier.size(19.dp))
                                     }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Agent: @proactive · Quiet hours ${heartbeatConfig.quietStartHour}:00–${heartbeatConfig.quietEndHour}:00",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FilledTonalButton(
+                                    onClick = { vm.runHeartbeatNow() },
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("Run now")
                                 }
                             }
                         }

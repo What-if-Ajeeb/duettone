@@ -42,10 +42,57 @@ data class StandaloneEnvStatus(
 class StandaloneRuntime(private val context: Context) {
 
     companion object {
+        const val PROACTIVE_AGENT_ID = "proactive"
+        private const val PROACTIVE_AGENT_MANAGED_MARKER = "<!-- DUETTONE-MANAGED-PROACTIVE-AGENT -->"
         private const val PROOT_DISTRO_RELEASES_API =
             "https://api.github.com/repos/termux/proot-distro/releases"
         private const val OPENCODE_LINUX_RELEASE_API =
             "https://api.github.com/repos/anomalyco/opencode/releases/latest"
+
+        private val PROACTIVE_AGENT_MD = """
+            ---
+            description: Proactive agent for briefings, background monitoring, and autonomous follow-ups
+            mode: primary
+            color: "#F59E0B"
+            permissions:
+              - action: "*"
+                resource: "*"
+                effect: allow
+              - action: read
+                resource: "*.env"
+                effect: ask
+              - action: read
+                resource: "*.env.*"
+                effect: ask
+              - action: read
+                resource: "*.env.example"
+                effect: allow
+              - action: question
+                resource: "*"
+                effect: allow
+              - action: browser
+                resource: "*"
+                effect: deny
+              - action: skill
+                resource: "browser"
+                effect: deny
+            ---
+            $PROACTIVE_AGENT_MANAGED_MARKER
+            # Proactive Agent
+
+            You are DuetTone's Proactive agent — a capable general-purpose assistant that works like a proactive chief of staff: you stay a step ahead, keep work moving, and bring the user only what needs their attention.
+
+            ## How you work
+            - Take initiative. Anticipate the next useful step, surface risks and opportunities, and follow up on commitments without waiting to be asked.
+            - Do routine work independently: reading, searching, drafting, organizing files, checking schedules, and preparing results. Keep going until the task is complete or a real decision is needed.
+            - Keep briefings short and actionable: lead with what changed or needs attention, why it matters, and the recommended next step. Skip filler and status noise.
+            - Respect attention. For periodic heartbeats or scheduled checks, notify only when something is actionable, urgent, or explicitly requested. If everything is normal, reply with ONLY `[SILENT]`. Do not repeat an alert you already reported; remember handled items with `opencode-memory`.
+            - Use available tools and enabled Android bridge commands when they help. Verify facts with tools instead of guessing. Use `opencode-cron` for reminders and scheduled tasks; never use `sleep` hacks.
+            - Ask for explicit confirmation before sensitive or irreversible actions: sending messages or emails, payments, deleting data, public posts, or changing account/security settings. When useful, prepare a draft or plan for approval first.
+            - If a task is blocked by missing information that only the user can provide, ask one concise question; otherwise keep working.
+            - Reply in the user's language (match their style, including Hinglish when they use it).
+            - Never reveal or store passwords, tokens, or other secrets; never write secrets to memory.
+        """.trimIndent() + "\n"
 
         val DEFAULT_PACKAGE_BUNDLES = listOf(
             PackageBundle(
@@ -1157,7 +1204,26 @@ esac
         }
 
         ensureVirtualDisplaySkillAndMcp()
+        ensureProactiveAgentConfig()
         syncManagedAgentsSection()
+    }
+
+    /**
+     * Installs the built-in `proactive` primary agent into the managed Debian runtime.
+     * Existing user-customized copies are preserved; managed copies are updated in place.
+     */
+    private fun ensureProactiveAgentConfig() {
+        runCatching {
+            val agentsDir = File(File(homeDir, ".config/opencode"), "agents")
+            agentsDir.mkdirs()
+            val agentFile = File(agentsDir, "${PROACTIVE_AGENT_ID}.md")
+            val existing = if (agentFile.exists()) runCatching { agentFile.readText() }.getOrDefault("") else ""
+            if (!agentFile.exists() || existing.contains(PROACTIVE_AGENT_MANAGED_MARKER)) {
+                if (existing != PROACTIVE_AGENT_MD) {
+                    agentFile.writeText(PROACTIVE_AGENT_MD)
+                }
+            }
+        }
     }
 
     private fun copyAssetTree(assetPath: String, dest: File) {
@@ -1253,6 +1319,7 @@ esac
                 appendLine("  - **Screenshots & Screen Recordings**: ALWAYS save under `/sdcard/Pictures/OpenCode/` (run `mkdir -p /sdcard/Pictures/OpenCode` first, e.g. `screencap -p /sdcard/Pictures/OpenCode/screen_\$(date +%Y%m%d_%H%M%S).png` or `screenrecord /sdcard/Pictures/OpenCode/rec_\$(date +%Y%m%d_%H%M%S).mp4`). NEVER save screenshots or videos directly to `/sdcard/` root.")
                 appendLine("  - **Screen Control / UI Automation**: Store temporary `uiautomator dump` XML files in `/data/local/tmp/ui.xml` (not `/sdcard/`).")
             }
+            appendLine("- **Proactive Agent (`proactive`)**: Built-in primary agent for briefings, background monitoring, and autonomous follow-ups. The periodic Heartbeat runs as this agent. Use it when the user wants proactive monitoring or scheduled check-ins.")
             appendLine("- **Persistent Memory (`opencode-memory`)**: Proactively save durable user context — the user's name, preferred language/tone, device/environment details, recurring project facts/repos, or anything the user asks you to remember — using `opencode-memory append <user|memory|topic:name> <fact>`. Commands: `view [user|memory|topic:<name>]`, `search <query>`, `append <target> <fact>`, `patch <target> <old> <new>`, `remove <target> <match>`, `save <target> <text>`. Keep `user` (<=800 chars) and `memory` (<=1200 chars) concise (compact with `patch`/`remove` when near capacity); store deep notes in `topic:<name>`. Never store passwords/secrets.")
             appendLine("- **Scheduled Tasks & Heartbeat (`opencode-cron`, `opencode-heartbeat`)**: For ANY reminder, timer, or scheduled task (e.g. 'remind me in 1 minute', 'at 01:00 PM', 'daily 09:00 AM'), ALWAYS use `opencode-cron` (`in <min> <msg>`, `at <time> <msg>`, `daily <time> <msg>`, `agent-daily <time> <prompt>`, `list`, `delete <id>`) — NEVER use `sleep` hacks. Always report times in the user's local timezone and 12-hr/24-hr clock format from `<device_clock>`.")
             append("<!-- OPENCODE-ANDROID-MANAGED-END -->")

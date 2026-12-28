@@ -36,11 +36,14 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.duettone.standalone.data.AiPermissionManager
 import com.duettone.standalone.data.FeedbackManager
+import com.duettone.standalone.data.ProactiveManager
 import com.duettone.standalone.data.TermuxBridge
 import com.duettone.standalone.ui.AppScreen
 import com.duettone.standalone.ui.MainViewModel
@@ -97,6 +101,25 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingNotificationSessionId = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val pendingProactiveWhy = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    private fun consumeNotificationIntent(intent: android.content.Intent?) {
+        intent ?: return
+        intent.getStringExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { pendingNotificationSessionId.value = it }
+        val triggerKey = intent.getStringExtra(ProactiveManager.EXTRA_TRIGGER_KEY)
+        if (!triggerKey.isNullOrBlank()) {
+            ProactiveManager.init(applicationContext)
+            ProactiveManager.recordAccepted(applicationContext)
+            intent.removeExtra(ProactiveManager.EXTRA_TRIGGER_KEY)
+        }
+        val why = intent.getStringExtra(ProactiveManager.EXTRA_WHY)
+        if (!why.isNullOrBlank()) {
+            pendingProactiveWhy.value = why
+            intent.removeExtra(ProactiveManager.EXTRA_WHY)
+        }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -113,9 +136,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { pendingNotificationSessionId.value = it }
+        consumeNotificationIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,9 +144,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AiPermissionManager.init(applicationContext)
         com.duettone.standalone.data.StandaloneDohProxy.ensureStartedAsync()
-        intent?.getStringExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { pendingNotificationSessionId.value = it }
+        consumeNotificationIntent(intent)
         enableEdgeToEdge()
 
         setContent {
@@ -140,6 +159,27 @@ class MainActivity : ComponentActivity() {
                     pendingNotificationSessionId.value = null
                     vm.openSessionById(sid)
                 }
+            }
+            var proactiveWhyDialog by remember { mutableStateOf<String?>(null) }
+            val proactiveWhy by pendingProactiveWhy.collectAsStateWithLifecycle()
+            LaunchedEffect(proactiveWhy) {
+                val why = proactiveWhy
+                if (!why.isNullOrBlank()) {
+                    pendingProactiveWhy.value = null
+                    proactiveWhyDialog = why
+                }
+            }
+            proactiveWhyDialog?.let { whyText ->
+                AlertDialog(
+                    onDismissRequest = { proactiveWhyDialog = null },
+                    title = { Text("Why am I seeing this?") },
+                    text = { Text(whyText) },
+                    confirmButton = {
+                        TextButton(onClick = { proactiveWhyDialog = null }) {
+                            Text("Got it")
+                        }
+                    },
+                )
             }
             val drawerState = rememberDrawerState(DrawerValue.Closed)
             val scope = rememberCoroutineScope()

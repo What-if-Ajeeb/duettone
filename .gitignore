@@ -25,3 +25,9 @@ android-app/app/build/
 android-app/local.properties
 *.apk
 *.aab
+
+# Android standalone build outputs
+android-standalone/.gradle/
+android-standalone/build/
+android-standalone/app/build/
+android-standalone/local.properties

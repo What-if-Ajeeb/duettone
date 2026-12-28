@@ -167,7 +167,7 @@ object TermuxBridge {
 
     fun installOrUpgradeOpenCode(context: Context, reinstall: Boolean = false): Result<Unit> {
         val flag = if (reinstall) " -s -- --reinstall" else ""
-        val script = "pkg update -y && pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash$flag; echo ''; echo 'Done! You can switch back to the OpenCode app.'; read -rp 'Press Enter to close...' _"
+        val script = "pkg update -y && pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash$flag; echo ''; echo 'Done! You can switch back to the OpenCode app.'; read -rp 'Press Enter to close...' _"
         return runCommand(
             context = context,
             script = script,

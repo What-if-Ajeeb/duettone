@@ -3,7 +3,7 @@
 # release package for Termux on Android (AArch64).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash
 #   curl -fsSL .../install.sh | bash -s -- -v 2.4.5
 #
 # Upgrade-only policy: downgrading to an older version than what is currently
@@ -16,7 +16,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 
-REPO="DARKBOYJYOTI/termux-opencode"
+REPO="What-if-Ajeeb/duettone"
 API="https://api.github.com/repos/$REPO/releases"
 
 # ── responsive terminal UI (Termux-friendly, honors NO_COLOR) ────────────

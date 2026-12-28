@@ -1341,7 +1341,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     standaloneBusy = true,
                     standaloneStepText = "Updating OpenCode to latest release...",
                     standaloneProgress = 0.25f,
-                    standaloneLogs = listOf("Checking latest DARKBOYJYOTI/termux-opencode release..."),
+                    standaloneLogs = listOf("Checking latest What-if-Ajeeb/duettone release..."),
                 )
             }
             val res = standaloneRuntime.installLatestOpenCode { line ->

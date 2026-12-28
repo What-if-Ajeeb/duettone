@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.duettone.standalone.data.AiPermissionManager
 import com.duettone.standalone.data.FeedbackManager
+import com.duettone.standalone.data.ProactiveManager
 import com.duettone.standalone.data.TermuxBridge
 import com.duettone.standalone.ui.AppScreen
 import com.duettone.standalone.ui.MainViewModel
@@ -97,6 +98,25 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val pendingNotificationSessionId = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    private val pendingProactiveWhy = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
+    private fun consumeNotificationIntent(intent: android.content.Intent?) {
+        intent ?: return
+        intent.getStringExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { pendingNotificationSessionId.value = it }
+        val triggerKey = intent.getStringExtra(ProactiveManager.EXTRA_TRIGGER_KEY)
+        if (!triggerKey.isNullOrBlank()) {
+            ProactiveManager.init(applicationContext)
+            ProactiveManager.recordAccepted(applicationContext)
+            intent.removeExtra(ProactiveManager.EXTRA_TRIGGER_KEY)
+        }
+        val why = intent.getStringExtra(ProactiveManager.EXTRA_WHY)
+        if (!why.isNullOrBlank()) {
+            pendingProactiveWhy.value = why
+            intent.removeExtra(ProactiveManager.EXTRA_WHY)
+        }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -113,9 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { pendingNotificationSessionId.value = it }
+        consumeNotificationIntent(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -123,9 +141,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         AiPermissionManager.init(applicationContext)
         com.duettone.standalone.data.StandaloneDohProxy.ensureStartedAsync()
-        intent?.getStringExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID)
-            ?.takeIf { it.isNotBlank() }
-            ?.let { pendingNotificationSessionId.value = it }
+        consumeNotificationIntent(intent)
         enableEdgeToEdge()
 
         setContent {
@@ -139,6 +155,14 @@ class MainActivity : ComponentActivity() {
                 if (!sid.isNullOrBlank()) {
                     pendingNotificationSessionId.value = null
                     vm.openSessionById(sid)
+                }
+            }
+            val proactiveWhy by pendingProactiveWhy.collectAsStateWithLifecycle()
+            LaunchedEffect(proactiveWhy) {
+                val why = proactiveWhy
+                if (!why.isNullOrBlank()) {
+                    pendingProactiveWhy.value = null
+                    android.widget.Toast.makeText(this@MainActivity, why, android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             val drawerState = rememberDrawerState(DrawerValue.Closed)

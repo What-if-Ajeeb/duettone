@@ -197,6 +197,7 @@ fun SettingsScreen(
     val memPendingWrites by com.duettone.standalone.data.MemoryManager.pendingWrites.collectAsStateWithLifecycle()
     val scheduledTasks by com.duettone.standalone.data.SchedulerManager.tasks.collectAsStateWithLifecycle()
     val heartbeatConfig by com.duettone.standalone.data.SchedulerManager.heartbeat.collectAsStateWithLifecycle()
+    val proactiveState by com.duettone.standalone.data.ProactiveManager.state.collectAsStateWithLifecycle()
 
     var editingCoreTarget by remember { mutableStateOf<String?>(null) } // "user" or "memory"
     var editingCoreDraft by remember { mutableStateOf("") }
@@ -1220,6 +1221,39 @@ fun SettingsScreen(
                                     }
                                 }
                             }
+                            Text(
+                                text = "Max interrupts per day",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                listOf(1, 2, 3, 4, 6, 8).forEach { limit ->
+                                    val selected = proactiveState.maxInterruptsPerDay == limit
+                                    Surface(
+                                        color = if (selected) colors.primaryContainer else colors.background,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, if (selected) colors.primary else colors.outline),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .clickable {
+                                                com.duettone.standalone.data.ProactiveManager.setMaxInterruptsPerDay(ctx, limit)
+                                            },
+                                    ) {
+                                        Text(
+                                            text = "$limit/day",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
                             Surface(
                                 color = colors.background,
                                 shape = RoundedCornerShape(14.dp),
@@ -1253,6 +1287,112 @@ fun SettingsScreen(
                                         showHeartbeatEditor = true
                                     }) {
                                         Icon(Icons.Rounded.Edit, contentDescription = "Edit HEARTBEAT.md", tint = colors.primary, modifier = Modifier.size(19.dp))
+                                    }
+                                }
+                            }
+                            val proactiveMetrics = proactiveState.metrics
+                            val todayKey = com.duettone.standalone.data.ProactiveEngine.localDateKey(
+                                System.currentTimeMillis(),
+                                java.time.ZoneId.systemDefault(),
+                            )
+                            val todayInterrupts = if (proactiveState.dailyDate == todayKey) {
+                                proactiveState.dailyInterrupts
+                            } else {
+                                0
+                            }
+                            val activeSnoozes = proactiveState.snoozedUntilMs.filterValues {
+                                it > System.currentTimeMillis()
+                            }
+                            Surface(
+                                color = colors.background,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, colors.outline, RoundedCornerShape(14.dp)),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        "Proactive Engine stats",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        "Today: $todayInterrupts / ${proactiveState.maxInterruptsPerDay} interrupts · cooldown ${proactiveState.cooldownMinutes}m · dedupe TTL ${proactiveState.dedupeTtlMinutes}m",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        "Shown ${proactiveMetrics.shown} · Accepted ${proactiveMetrics.accepted} · Dismissed ${proactiveMetrics.dismissed} · Snoozed ${proactiveMetrics.snoozed} · Muted ${proactiveMetrics.muted}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        "Suppressed ${proactiveMetrics.suppressed} · No-op ${proactiveMetrics.noOps} · Digest queued ${proactiveMetrics.digestQueued} · Tool proposals ${proactiveMetrics.safeToolProposals}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        "JSON parse failures ${proactiveMetrics.parseFailures} · Schema failures ${proactiveMetrics.schemaFailures}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    if (proactiveMetrics.lastFailureReason.isNotBlank()) {
+                                        Text(
+                                            "Last fallback: ${proactiveMetrics.lastFailureReason}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (proactiveState.lastDecision.isNotBlank()) {
+                                        val suppression = proactiveState.lastSuppressedReason
+                                        Text(
+                                            "Last decision: ${proactiveState.lastDecision}" +
+                                                if (suppression.isNotBlank()) " · last suppression: $suppression" else "",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (proactiveState.mutedTriggers.isNotEmpty()) {
+                                        Text(
+                                            "Muted triggers",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant,
+                                        )
+                                        proactiveState.mutedTriggers.sorted().forEach { key ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    text = key,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurface,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                TextButton(onClick = {
+                                                    com.duettone.standalone.data.ProactiveManager.unmute(ctx, key)
+                                                }) {
+                                                    Text("Unmute", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        }
+                                        TextButton(onClick = {
+                                            com.duettone.standalone.data.ProactiveManager.clearMuted(ctx)
+                                        }) {
+                                            Text("Clear all muted", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    if (activeSnoozes.isNotEmpty()) {
+                                        Text(
+                                            "Snoozed: ${activeSnoozes.keys.sorted().joinToString(", ")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.onSurfaceVariant,
+                                        )
                                     }
                                 }
                             }

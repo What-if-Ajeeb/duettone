@@ -97,6 +97,7 @@ object SchedulerManager {
         synchronized(lock) {
             if (initialized) return
             val appCtx = context.applicationContext
+            ProactiveManager.init(appCtx)
             loadTasksLocked(appCtx)
             loadHeartbeatLocked(appCtx)
             mirrorHeartbeatToDebianLocked(appCtx)
@@ -352,7 +353,7 @@ object SchedulerManager {
                 }
             }
 
-            // Heartbeat check
+            // Heartbeat check — deterministic Proactive gate runs BEFORE any LLM call.
             val hb = _heartbeat.value
             val intervalMs = hb.intervalMinutes.coerceAtLeast(5) * 60_000L
             if (hb.enabled && hb.checklist.isNotBlank() && (hb.lastRunAtMs == 0L || now - hb.lastRunAtMs >= intervalMs)) {
@@ -360,24 +361,64 @@ object SchedulerManager {
                     val endLabel = DeviceTimeHelper.formatTime(appCtx, hb.quietEndHour, 0)
                     val quietMsg = "Quiet hours (paused until $endLabel)"
                     if (hb.lastStatus != quietMsg) {
-                        synchronized(lock) {
-                            val updated = _heartbeat.value.copy(lastStatus = quietMsg)
-                            _heartbeat.value = updated
-                            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                                .putString(KEY_HB_LAST_STATUS, quietMsg)
-                                .apply()
-                        }
+                        recordHeartbeatStatus(
+                            appCtx = appCtx,
+                            status = quietMsg,
+                            advanceLastRunMs = null,
+                            suppressReason = SuppressReason.QUIET_HOURS,
+                        )
                     }
                 } else {
-                    val status = executeHeartbeat(appCtx, hb.checklist, api)
-                    val ranAt = System.currentTimeMillis()
-                    synchronized(lock) {
-                        val updated = _heartbeat.value.copy(lastRunAtMs = ranAt, lastStatus = status.take(200))
-                        _heartbeat.value = updated
-                        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                            .putLong(KEY_HB_LAST_RUN, ranAt)
-                            .putString(KEY_HB_LAST_STATUS, updated.lastStatus)
-                            .apply()
+                    val gateBase = GateInput(
+                        triggerKey = ProactiveManager.TRIGGER_HEARTBEAT,
+                        enabled = hb.enabled,
+                        force = false,
+                        dedupeKey = null,
+                        stateHash = null,
+                        quietHoursEnabled = hb.quietHoursEnabled,
+                        quietStartHour = hb.quietStartHour,
+                        quietEndHour = hb.quietEndHour,
+                        nowMs = now,
+                    )
+                    val baseGate = ProactiveManager.evaluateGate(appCtx, gateBase)
+                    if (baseGate is GateResult.Suppress) {
+                        val status = "Suppressed: ${baseGate.reason.code}"
+                        val changed = _heartbeat.value.lastStatus != status
+                        recordHeartbeatStatus(
+                            appCtx = appCtx,
+                            status = status,
+                            advanceLastRunMs = now,
+                            suppressReason = if (changed) baseGate.reason else null,
+                        )
+                    } else {
+                        val stateHash = buildHeartbeatStateHash(appCtx, hb.checklist, api)
+                        val gate = ProactiveManager.evaluateGate(
+                            appCtx,
+                            gateBase.copy(stateHash = stateHash),
+                        )
+                        if (gate is GateResult.Suppress) {
+                            val status = "Suppressed: ${gate.reason.code}"
+                            val changed = _heartbeat.value.lastStatus != status
+                            recordHeartbeatStatus(
+                                appCtx = appCtx,
+                                status = status,
+                                advanceLastRunMs = now,
+                                suppressReason = if (changed) gate.reason else null,
+                            )
+                        } else {
+                            val status = executeHeartbeat(
+                                appCtx = appCtx,
+                                checklist = hb.checklist,
+                                api = api,
+                                precomputedStateHash = stateHash,
+                            )
+                            recordHeartbeatStatus(
+                                appCtx = appCtx,
+                                status = status,
+                                advanceLastRunMs = System.currentTimeMillis(),
+                                suppressReason = null,
+                            )
+                        }
                     }
                 }
             }
@@ -439,13 +480,74 @@ object SchedulerManager {
         }
     }
 
-    private suspend fun executeHeartbeat(appCtx: Context, checklist: String, api: OpenCodeApi?): String {
+    private suspend fun buildHeartbeatStateHash(
+        appCtx: Context,
+        checklist: String,
+        api: OpenCodeApi?,
+    ): String {
+        val tasksPart = _tasks.value.joinToString("|") { t ->
+            "${t.id}:${t.enabled}:${t.nextRunAtMs}:${t.lastRunAtMs}:${t.lastResult.take(80)}"
+        }
+        val sessionsPart = runCatching {
+            api?.listSessions(limit = 20)
+                ?.joinToString("|") { s -> "${s.id}:${s.time.created}:${s.time.updated}" }
+                .orEmpty()
+        }.getOrElse { "sessions_unavailable" }
+        return ProactiveEngine.stateFingerprint(listOf(checklist.trim(), tasksPart, sessionsPart))
+    }
+
+    private fun buildBoundedHeartbeatContext(appCtx: Context): String {
+        val hb = _heartbeat.value
+        val taskLines = _tasks.value.take(10).joinToString("; ") { t ->
+            "${t.name.take(30)}[${if (t.enabled) "on" else "off"}]"
+        }.take(500)
+        return buildString {
+            appendLine("Local time: ${DeviceTimeHelper.formatDateTime(appCtx, System.currentTimeMillis())}")
+            appendLine("Agent: @${StandaloneRuntime.PROACTIVE_AGENT_ID}")
+            appendLine("Last status: ${hb.lastStatus.take(120).ifBlank { "none" }}")
+            appendLine("Scheduled tasks (bounded): ${taskLines.ifBlank { "none" }}")
+        }.trim().take(1000)
+    }
+
+    private fun recordHeartbeatStatus(
+        appCtx: Context,
+        status: String,
+        advanceLastRunMs: Long?,
+        suppressReason: SuppressReason?,
+    ) {
+        val safeStatus = status.take(200)
+        synchronized(lock) {
+            val cur = _heartbeat.value
+            val updated = cur.copy(
+                lastStatus = safeStatus,
+                lastRunAtMs = advanceLastRunMs ?: cur.lastRunAtMs,
+            )
+            _heartbeat.value = updated
+            val editor = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putString(KEY_HB_LAST_STATUS, updated.lastStatus)
+            if (advanceLastRunMs != null) {
+                editor.putLong(KEY_HB_LAST_RUN, updated.lastRunAtMs)
+            }
+            editor.apply()
+        }
+        if (suppressReason != null) {
+            ProactiveManager.recordSuppressed(appCtx, suppressReason)
+        }
+    }
+
+    private suspend fun executeHeartbeat(
+        appCtx: Context,
+        checklist: String,
+        api: OpenCodeApi?,
+        precomputedStateHash: String? = null,
+    ): String {
         if (api == null || api.baseUrl.isBlank()) return "Skipped (server offline)"
         return runCatching {
+            val stateHash = precomputedStateHash ?: buildHeartbeatStateHash(appCtx, checklist, api)
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             var sessionId = prefs.getString(KEY_HB_SESSION_ID, "").orEmpty().trim()
             val prompt = DeviceTimeHelper.buildTurnOneClockTag(appCtx) +
-                "Run this periodic Heartbeat checklist. If everything is normal and nothing needs user attention, reply with ONLY `[SILENT]`.\n\n$checklist"
+                ProactiveEngine.buildDecisionPrompt(checklist, buildBoundedHeartbeatContext(appCtx))
             val dispatchMs = System.currentTimeMillis()
             if (sessionId.isBlank()) {
                 val created = api.createSession("Heartbeat", agent = StandaloneRuntime.PROACTIVE_AGENT_ID)
@@ -465,22 +567,81 @@ object SchedulerManager {
             }
             val reply = pollAssistantReply(api, sessionId, dispatchMs)
             val stamp = DeviceTimeHelper.formatDateTime(appCtx, System.currentTimeMillis())
-            when {
-                reply == null -> "Ran at $stamp (still processing)"
-                reply.contains("[SILENT]", ignoreCase = true) -> "All clear (silent) at $stamp"
-                else -> {
-                    postAutomationNotification(
-                        context = appCtx,
-                        notifId = "heartbeat_alert".hashCode(),
-                        title = "Heartbeat Alert",
-                        body = reply.take(400),
-                        sessionId = sessionId,
-                    )
-                    "Alerted at $stamp: ${reply.take(100)}"
-                }
+            if (reply == null) {
+                "Ran at $stamp (still processing)"
+            } else {
+                val finishedAt = System.currentTimeMillis()
+                ProactiveManager.recordStateHash(appCtx, stateHash, finishedAt)
+                handleEngineReply(appCtx, reply, stamp, sessionId)
             }
         }.getOrElse { e ->
             "Error: ${e.message ?: "unknown"}"
+        }
+    }
+
+    private fun handleEngineReply(
+        appCtx: Context,
+        reply: String,
+        stamp: String,
+        sessionId: String,
+    ): String {
+        val parsed = ProactiveEngine.parseDecision(reply)
+        val failureKind = parsed.failureKind
+        if (failureKind != null) {
+            val reason = parsed.failureReason ?: "unknown"
+            val now = System.currentTimeMillis()
+            ProactiveManager.recordParseFailure(appCtx, failureKind, reason, now)
+            // Log only sanitized failure class/code — never raw model output or user content.
+            android.util.Log.w(
+                "ProactiveEngine",
+                "Decision fallback NO_OP kind=${failureKind.name.lowercase()} reason=$reason",
+            )
+            return "NO_OP (safe fallback: $reason) at $stamp"
+        }
+        val decision = parsed.decision
+        val now = System.currentTimeMillis()
+        return when (decision.action) {
+            ProactiveAction.NO_OP -> {
+                ProactiveManager.applyNonInterruptDecision(appCtx, decision, now)
+                "No action at $stamp"
+            }
+            ProactiveAction.QUEUE_DIGEST -> {
+                ProactiveManager.applyNonInterruptDecision(appCtx, decision, now)
+                "Digest queued at $stamp"
+            }
+            ProactiveAction.EXECUTE_SAFE_TOOL -> {
+                ProactiveManager.applyNonInterruptDecision(appCtx, decision, now)
+                "Safe tool proposed (Phase 1: not executed) at $stamp"
+            }
+            ProactiveAction.INTERRUPT -> {
+                when (val claim = ProactiveManager.claimInterrupt(
+                    appCtx,
+                    ProactiveManager.TRIGGER_HEARTBEAT,
+                    decision,
+                    now,
+                )) {
+                    is InterruptGateResult.Show -> {
+                        val why = buildString {
+                            appendLine("Trigger: heartbeat")
+                            appendLine(
+                                "Decision: INTERRUPT (confidence ${String.format(java.util.Locale.US, "%.2f", decision.confidence)})"
+                            )
+                            append("Reason: ${decision.reason.take(200)}")
+                        }
+                        postAutomationNotification(
+                            context = appCtx,
+                            notifId = "heartbeat_alert".hashCode(),
+                            title = "Heartbeat Alert",
+                            body = decision.message.take(400),
+                            sessionId = sessionId,
+                            triggerKey = ProactiveManager.TRIGGER_HEARTBEAT,
+                            why = why,
+                        )
+                        "Alerted at $stamp: ${decision.message.take(100)}"
+                    }
+                    is InterruptGateResult.Suppress -> "Suppressed (${claim.reason.code}) at $stamp"
+                }
+            }
         }
     }
 
@@ -535,6 +696,8 @@ object SchedulerManager {
         title: String,
         body: String,
         sessionId: String? = null,
+        triggerKey: String? = null,
+        why: String? = null,
     ) {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -549,19 +712,19 @@ object SchedulerManager {
                 nm.createNotificationChannel(ch)
             }
         }
+        val safeTrigger = triggerKey?.trim().orEmpty()
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (!sessionId.isNullOrBlank()) {
                 putExtra(FeedbackManager.EXTRA_OPEN_SESSION_ID, sessionId)
             }
+            if (safeTrigger.isNotEmpty()) {
+                putExtra(ProactiveManager.EXTRA_TRIGGER_KEY, safeTrigger)
+            }
         }
-        val pi = PendingIntent.getActivity(
-            context,
-            notifId,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+        val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pi = PendingIntent.getActivity(context, notifId, openIntent, piFlags)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_duettone)
             .setContentTitle(title)
             .setContentText(body)
@@ -569,7 +732,54 @@ object SchedulerManager {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(pi)
-            .build()
+
+        if (safeTrigger.isNotEmpty()) {
+            val snoozePi = PendingIntent.getBroadcast(
+                context,
+                notifId * 31 + 1,
+                Intent(context, ProactiveActionReceiver::class.java).apply {
+                    action = ProactiveManager.ACTION_SNOOZE
+                    putExtra(ProactiveManager.EXTRA_TRIGGER_KEY, safeTrigger)
+                    putExtra(ProactiveManager.EXTRA_NOTIF_ID, notifId)
+                },
+                piFlags,
+            )
+            val mutePi = PendingIntent.getBroadcast(
+                context,
+                notifId * 31 + 2,
+                Intent(context, ProactiveActionReceiver::class.java).apply {
+                    action = ProactiveManager.ACTION_MUTE
+                    putExtra(ProactiveManager.EXTRA_TRIGGER_KEY, safeTrigger)
+                    putExtra(ProactiveManager.EXTRA_NOTIF_ID, notifId)
+                },
+                piFlags,
+            )
+            val whyIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(
+                    ProactiveManager.EXTRA_WHY,
+                    why?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: "Proactive alert passed the deterministic gate.",
+                )
+            }
+            val whyPi = PendingIntent.getActivity(context, notifId * 31 + 3, whyIntent, piFlags)
+            val dismissPi = PendingIntent.getBroadcast(
+                context,
+                notifId * 31 + 4,
+                Intent(context, ProactiveActionReceiver::class.java).apply {
+                    action = ProactiveManager.ACTION_DISMISS
+                    putExtra(ProactiveManager.EXTRA_NOTIF_ID, notifId)
+                },
+                piFlags,
+            )
+            builder
+                .addAction(0, "Snooze", snoozePi)
+                .addAction(0, "Mute this trigger", mutePi)
+                .addAction(0, "Why am I seeing this?", whyPi)
+                .setDeleteIntent(dismissPi)
+        }
+
+        val notif = builder.build()
         runCatching { nm.notify(notifId, notif) }
     }
 

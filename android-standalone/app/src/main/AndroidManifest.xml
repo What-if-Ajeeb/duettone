@@ -120,6 +120,10 @@
                 android:value="Persistent local OpenCode server and background AI session keep-alive" />
         </service>
 
+        <receiver
+            android:name=".data.ProactiveActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".data.StandaloneNotificationListener"
             android:exported="true"

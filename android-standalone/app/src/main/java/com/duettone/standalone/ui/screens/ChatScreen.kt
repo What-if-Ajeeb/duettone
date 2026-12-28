@@ -946,6 +946,17 @@ fun ChatScreen(
     val newChatMemOn by com.duettone.standalone.data.MemoryManager.newChatMemoryEnabled.collectAsStateWithLifecycle()
     val activeRootSid = state.currentSession?.let { s -> s.parentID?.takeIf { it.isNotBlank() } ?: s.id }
     val sessionMemOn = globalMemOn && (if (activeRootSid == null) newChatMemOn else activeRootSid !in disabledMemSessions)
+    val canNewChat = !state.isBlankChat
+    val topBarSubtitle = when {
+        parentSessionId != null -> "Subagent"
+        state.setupStep != SetupStep.NONE -> "Setting up"
+        state.connection != ConnectionState.CONNECTED -> "Offline"
+        state.isCurrentSessionBusy -> "Working"
+        else -> state.currentSession?.agent
+            ?.takeIf { it.isNotBlank() }
+            ?.let { it.replaceFirstChar { ch -> ch.uppercaseChar() } }
+            ?: "Build"
+    }
 
     Column(
         modifier = Modifier
@@ -956,7 +967,8 @@ fun ChatScreen(
     ) {
         ClaudeTopBar(
             title = state.currentSession?.title?.ifBlank { "New Chat" } ?: "New Chat",
-            subtitle = if (parentSessionId != null) "Subagent" else null,
+            subtitle = topBarSubtitle,
+            leadingIcon = Icons.Rounded.ChatBubbleOutline,
             titleModifier = Modifier.graphicsLayer {
                 translationX = transitionOffsetX.value * 0.45f
                 alpha = transitionAlpha.value
@@ -978,27 +990,12 @@ fun ChatScreen(
                 }
             },
             actions = {
-                val canNew = !state.isBlankChat
-                ClaudeTopBarButton(
-                    icon = Icons.Rounded.EditNote,
-                    contentDescription = "New Chat",
-                    onClick = {
-                        if (canNew) {
-                            com.duettone.standalone.data.EdgeTtsManager.resetAutoSpeakForNewChat()
-                            com.duettone.standalone.data.MemoryManager.resetNewChatMemoryToggle()
-                            vm.startFreshBlankChat()
-                        }
-                    },
-                    enabled = canNew,
-                    tint = if (canNew) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
-                    iconSize = 22.dp,
-                )
                 Box {
                     ClaudeTopBarButton(
                         icon = Icons.Rounded.MoreVert,
                         contentDescription = "Chat options",
                         onClick = { showChatOptions = true },
-                        tint = colors.onSurfaceVariant,
+                        tint = colors.onSurface,
                     )
                     DropdownMenu(
                         expanded = showChatOptions,
@@ -1009,6 +1006,38 @@ fun ChatScreen(
                             .widthIn(min = 260.dp)
                             .border(1.dp, colors.outline, RoundedCornerShape(18.dp)),
                     ) {
+                        DropdownMenuItem(
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "New chat",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (canNewChat) colors.onSurface else colors.onSurface.copy(alpha = 0.38f),
+                                    )
+                                    Text(
+                                        text = if (canNewChat) "Start a fresh conversation" else "Already in a new chat",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.EditNote,
+                                    contentDescription = null,
+                                    tint = if (canNewChat) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.4f),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            enabled = canNewChat,
+                            onClick = {
+                                showChatOptions = false
+                                com.duettone.standalone.data.EdgeTtsManager.resetAutoSpeakForNewChat()
+                                com.duettone.standalone.data.MemoryManager.resetNewChatMemoryToggle()
+                                vm.startFreshBlankChat()
+                            },
+                        )
+                        HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
                         DropdownMenuItem(
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

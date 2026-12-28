@@ -5,8 +5,11 @@ set -euo pipefail
 #
 # Built from artifacts/transplant/<ver>/opencode-native-tui (revived v2 Bun
 # standalone with the bionic libopentui.so grafted in, official update channel
-# stripped). This package IS the plain `opencode` name and upgrades over the
-# old v1 packages of the same name.
+# stripped). The package is named `termux-opencode` (the command it provides
+# is still plain `opencode`): Termux's own repository ships a package named
+# `opencode`, and sharing that name would let `pkg upgrade` silently replace
+# this build. Conflicts/Replaces/Provides on `opencode` make installs and
+# `opencode upgrade` migrate automatically — no manual removal needed.
 #
 # Layout:
 #   bin/opencode                       launcher (update notice, upgrade/uninstall)
@@ -15,12 +18,12 @@ set -euo pipefail
 #
 # Native line constraints (documented in the package description):
 #   - zero glibc runtime dependencies (pure Bionic)
-#   - requires Android API >= 31 for the TUI library (libopentui 0.9.13)
+#   - requires Android API >= 31 for the TUI library (libopentui 0.9.18)
 #   - full TUI via the bionic libopentui.so built by CI
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-MAINTAINER="${MAINTAINER:-DARKBOYJYOTI (termux-opencode)}"
+MAINTAINER="${MAINTAINER:-DARKBOYJYOTI (DuetTone)}"
 TRANSPLANT_ROOT="${TRANSPLANT_ROOT:-$ROOT_DIR/artifacts/transplant}"
 
 command -v dpkg-deb >/dev/null 2>&1 || {
@@ -56,11 +59,16 @@ NATIVE_BIN="$TRANSPLANT_ROOT/$VERSION/opencode-native-tui"
 	exit 1
 }
 
-# This repository ships v2 as the plain `opencode` command; the old v1
-# packages (`opencode` 1.x, legacy `opencode1*`) are replaced on install.
-PKG_NAME="opencode"
-PKG_CONFLICTS="opencode1, opencode1-wrapper, opencode1-compressed, opencode1-wrapper-standalone, opencode-wrapper"
-PKG_REPLACES="opencode1, opencode1-wrapper-standalone"
+# Package name is `termux-opencode`, NOT `opencode`: Termux's repository has
+# its own `opencode` package, and a name collision lets `pkg upgrade` replace
+# this build. The binary installed is still /usr/bin/opencode. Conflicts +
+# Replaces on `opencode` (Termux's package AND our pre-rename package of the
+# same name) plus Provides make dpkg swap them out automatically on install;
+# legacy v1 packages (`opencode1*`) are replaced the same way.
+PKG_NAME="termux-opencode"
+PKG_PROVIDES="opencode"
+PKG_CONFLICTS="opencode, opencode1, opencode1-wrapper, opencode1-compressed, opencode1-wrapper-standalone, opencode-wrapper"
+PKG_REPLACES="opencode, opencode1, opencode1-wrapper-standalone"
 
 # Update-channel guards: this repository's releases are the only supported
 # upgrade path (AGENTS.md section 5). The launcher must disable the official
@@ -92,7 +100,7 @@ hook_enabled() {
 DEB_ROOT="$ROOT_DIR/packing/dpkg-native/work"
 OUT_DIR="$ROOT_DIR/packing/dpkg-native"
 OUT_FILE="$OUT_DIR/${PKG_NAME}_${VERSION}_${ARCH_DEB}.deb"
-DESCRIPTION="OpenCode v2 native Bionic CLI for Android/Termux (termux-opencode build). Full TUI via bionic libopentui.so; zero glibc dependencies."
+DESCRIPTION="OpenCode v2 native Bionic CLI for Android/Termux (DuetTone build). Full TUI via bionic libopentui.so; zero glibc dependencies."
 
 rm -rf "$DEB_ROOT"
 mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT$PREFIX/bin" "$OUT_DIR"
@@ -105,6 +113,11 @@ BIN_NAME="opencode"
 # handling, the runtime lives under lib/opencode2/runtime/.
 install -D -m755 "$NATIVE_BIN" "$DEB_ROOT$PREFIX/lib/opencode2/runtime/opencode"
 install -D -m755 "$ROOT_DIR/scripts/opencode-launcher.sh" "$DEB_ROOT$PREFIX/bin/opencode"
+PTY_LIB="${PTY_LIB:-$TRANSPLANT_ROOT/pty/librust_pty.so}"
+if [[ -f "$PTY_LIB" ]]; then
+	install -D -m755 "$PTY_LIB" "$DEB_ROOT$PREFIX/lib/opencode2/runtime/librust_pty.so"
+	echo "Packaged bionic librust_pty.so (native /api/pty support)"
+fi
 # The `opencode upgrade` subcommand is served by the launcher from the shipped
 # installer — it installs this repository's releases, never upstream's.
 [[ -f "$ROOT_DIR/install.sh" ]] || {
@@ -124,9 +137,10 @@ Architecture: $ARCH_DEB
 Maintainer: $MAINTAINER
 Section: utils
 Priority: optional
-Depends: curl, ca-certificates
+Depends: curl, ca-certificates, coreutils, openssl3 | openssl (<< 1:4)
 Conflicts: $PKG_CONFLICTS
 Replaces: ${PKG_REPLACES:-opencode1-wrapper-standalone}
+Provides: $PKG_PROVIDES
 Description: $DESCRIPTION
 EOF
 
@@ -152,7 +166,7 @@ if hook_enabled stale-serve-kill "2.0.[0-3]"; then
 P_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 P="$(printf '%s' "${DPKG_MAINTSCRIPT_PACKAGE:-}")"
 case "$P" in
-  opencode)  SRV="$P_PREFIX/lib/opencode2/runtime/opencode" ;;
+  termux-opencode|opencode)  SRV="$P_PREFIX/lib/opencode2/runtime/opencode" ;;
   *)         SRV="" ;;
 esac
 if [ -n "$SRV" ] && pgrep -f "^$SRV( |$)" >/dev/null 2>&1; then
@@ -185,11 +199,40 @@ fi
 
 # v2 reads the same official plain data layout as v1 (<root>/opencode). No
 # data migration runs here: user data is never moved or deleted by packaging.
-echo "OpenCode v2 (termux-opencode build) installed."
+
+# Apt pin (global anti-replacement): never let apt install Termux repository's
+# `opencode` package over this build — including an explicit
+# `pkg install opencode`, which would otherwise swap this build out via the
+# Conflicts relationship. With the pin, apt sees virtual `opencode` satisfied
+# by termux-opencode (Provides) and does nothing. prerm removes the pin on
+# uninstall so stock opencode becomes installable again. Best-effort: a pin
+# write failure must never fail the install.
+P_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+PREFDIR="$P_PREFIX/etc/apt/preferences.d"
+mkdir -p "$PREFDIR" 2>/dev/null || true
+if [ -d "$PREFDIR" ]; then
+  printf 'Package: opencode\nPin: version *\nPin-Priority: -1\n' > "$PREFDIR/99-termux-opencode" 2>/dev/null || true
+fi
+
+echo "OpenCode v2 (DuetTone build) installed."
 echo "Data layout unchanged: ${XDG_CONFIG_HOME:-$HOME/.config}/opencode etc."
 exit 0
 POSTINST
 chmod 755 "$DEB_ROOT/DEBIAN/postinst"
+
+cat >"$DEB_ROOT/DEBIAN/prerm" <<'PRERM'
+#!/data/data/com.termux/files/usr/bin/bash
+# Remove the apt pin on final removal only. Upgrades keep it (postinst
+# recreates it). Always exit 0: cleanup must never block uninstall.
+case "${1:-}" in
+  remove|deconfigure)
+    P_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+    rm -f "$P_PREFIX/etc/apt/preferences.d/99-termux-opencode" 2>/dev/null || true
+    ;;
+esac
+exit 0
+PRERM
+chmod 755 "$DEB_ROOT/DEBIAN/prerm"
 
 dpkg-deb --build "$DEB_ROOT" "$OUT_FILE"
 echo "Native DEB package created: $OUT_FILE"

@@ -1,13 +1,13 @@
-# AGENTS.md — termux-opencode contributor guide
+# AGENTS.md — DuetTone contributor guide
 
 > Read this file before doing anything in this repository. It is the single
 > source of truth for how this project is built, released, and maintained.
 
 ## 1. Overview
 
-`termux-opencode` ships native OpenCode **v2** (2.x) as the plain `opencode`
+`DuetTone` ships native OpenCode **v2** (2.x) as the plain `opencode`
 command for **Termux on Android (AArch64)**. Pure Bionic runtime, zero glibc
-dependencies, full TUI (libopentui 0.9.13 built in CI). Single branch
+dependencies, full TUI (libopentui 0.9.18 built in CI). Single branch
 (`main`), v2-only, reproducible builds, verified on a real device.
 
 - Upstream input is always byte-identical official release material
@@ -25,8 +25,8 @@ dependencies, full TUI (libopentui 0.9.13 built in CI). Single branch
 | `scripts/package/package_deb_native.sh` | Native `.deb` packager; verifies the launcher update guards |
 | `scripts/common.sh` | Shared shell helpers (unit-tested) |
 | `tools/transplant/` | Transplant + revive + harden pipeline (stdlib-only Python) |
-| `patches/opentui/android-bionic-0.9.13.patch` | 0.9.13 bionic build + FFI guard patches |
-| `tools/transplant/build-libopentui-0.9.13.sh` | Reproducible bionic libopentui 0.9.13 build |
+| `patches/opentui/android-bionic-0.9.18.patch` | 0.9.18 bionic build + FFI guard patches |
+| `tools/transplant/build-libopentui-0.9.18.sh` | Reproducible bionic libopentui 0.9.18 build |
 | `tests/` | Shell unit tests (bats) |
 | `.github/workflows/build-opencode-native.yml` | Manual-dispatch CI build (v2 only) |
 | `.github/workflows/tests.yml` | Shell unit tests on push/PR |
@@ -36,10 +36,10 @@ dependencies, full TUI (libopentui 0.9.13 built in CI). Single branch
 1. **Transplant** — graft the official module graph onto the pinned Android
    Bun base:
    `python3 tools/transplant/transplant.py all --ver <V> --tgz <tgz>`
-2. **TUI graft** — build the bionic libopentui 0.9.13
-   (`tools/transplant/build-libopentui-0.9.13.sh`) and swap the glibc
+2. **TUI graft** — build the bionic libopentui 0.9.18
+   (`tools/transplant/build-libopentui-0.9.18.sh`) and swap the glibc
    libopentui inside the binary for it (slot must fit; swap fails loudly):
-   `python3 tools/transplant/swap_tui.py --binary <revived> --tui-lib artifacts/transplant/opentui-0.9.13/libopentui.so --out <tui>`
+   `python3 tools/transplant/swap_tui.py --binary <revived> --tui-lib artifacts/transplant/opentui-0.9.18/libopentui.so --out <tui>`
 3. **Package** — `ARCH_DEB=aarch64 VERSION=<V> TRANSPLANT_ROOT=<dir>
    bash ./scripts/package/package_deb_native.sh`
    The packager **fails closed**: a launcher without the autoupdate default
@@ -51,7 +51,7 @@ and stays up, no `libm.so.6` / SIGSYS errors.
 
 ## 4. Release flow
 
-- Release tags: `opencode-<ver>` (e.g. `opencode-2.4.5`). Never reuse an
+- Release tags: `opencode-<ver>` (e.g. `opencode-2.6.6`). Never reuse an
   upstream-only tag form — the launcher's update check matches `opencode-*`.
 - Attach `opencode_<ver>_aarch64.deb` **and** `opencode_<ver>_aarch64.deb.sha256`
   (format: `<hash>  <path>`; the installer compares field 1).
@@ -112,7 +112,7 @@ and stays up, no `libm.so.6` / SIGSYS errors.
   launch (function ends `return 0`; the file runs under `set -euo pipefail`).
 - `install.sh` never touches shell config, never adds aliases, never contacts
   the official channel. It runs `pkg update`, ensures `curl` +
-  `ca-certificates`, verifies SHA-256 (aborts on mismatch), removes legacy
+  `ca-certificates` + `coreutils`, verifies SHA-256 (aborts on mismatch), removes legacy
   `opencode1` and the stale `hope2333-bootstrap` apt source, then installs.
 - Like upstream `upgrade`, it stops early with "already on … — nothing to
   do" when the requested version is already installed; `--reinstall` forces
@@ -212,6 +212,7 @@ On-device acceptance for every release candidate:
 
 | Symptom | Root cause | Fix |
 | --- | --- | --- |
+| `sleep`: `libcrypto.so.3` not found during upgrade | Older coreutils can lose its library while packages change | Run pkg in the foreground without a spinner. Wait for package operations to finish, check `dpkg --audit`, then retry with the current installer. |
 | `Could not detect the installation method` | In-process update from the TUI (blocked by design) | Use `opencode upgrade` from the launcher |
 | TUI fails or hangs at start | glibc `libopentui` in bundle (swap skipped) | Re-run the graft step; check slot fit |
 | `No command opencode1 found` for users | Stale `alias opencode="opencode1"` in `~/.bashrc` | Remove the alias line (installer adds none) |

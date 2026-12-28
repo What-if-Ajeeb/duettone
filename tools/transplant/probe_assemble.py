@@ -249,7 +249,7 @@ def resolve_bun_base(
     try:
         req = urllib.request.Request(
             "https://api.github.com/repos/oven-sh/bun/releases/latest",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "termux-opencode"},
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "DuetTone"},
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
             rel = json.loads(resp.read().decode("utf-8"))

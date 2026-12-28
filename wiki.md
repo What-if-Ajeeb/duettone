@@ -1,4 +1,4 @@
-# OpenCode on Termux (Android AArch64) — Wiki
+# DuetTone — OpenCode on Termux (Android AArch64) Wiki
 
 Complete reference for installing, updating, uninstalling, troubleshooting, and building native **OpenCode v2** (`opencode`, 2.x) packages for Termux on Android (AArch64).
 
@@ -19,7 +19,7 @@ Complete reference for installing, updating, uninstalling, troubleshooting, and 
 
 ## About
 
-`termux-opencode` packages official OpenCode v2 releases as native Bionic binaries for Termux. The command is the plain `opencode` name and the data layout is the official plain structure, so plugins, MCP setups, and scripts work without patching.
+`DuetTone` packages official OpenCode v2 releases as native Bionic binaries for Termux. The command is the plain `opencode` name and the data layout is the official plain structure, so plugins, MCP setups, and scripts work without patching.
 
 This repository — its releases, installer, and launch updater — is the only supported upgrade path. The official installer, official auto-update, and official glibc binaries are never mixed into these packages.
 
@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install
 Install a specific v2 version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash -s -- -v 2.4.5
+curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash -s -- -v 2.6.6
 ```
 
 Force reinstall of the same version:
@@ -52,6 +52,19 @@ curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install
 ```
 
 The installer never touches your shell config, never adds aliases, and never contacts the official OpenCode update channel.
+
+**Package name `termux-opencode`:** the Debian package is deliberately *not*
+named `opencode`, because Termux's own repository ships a package with that
+name — a shared name would let `pkg upgrade` silently replace this build.
+The installed command is still `opencode`. If Termux's `opencode` (or a
+pre-rename build of this package) is present, the installer and
+`opencode upgrade` remove it automatically before installing; the `.deb`
+also declares `Conflicts`/`Replaces`/`Provides: opencode` so a manual
+`dpkg -i` swaps it out the same way. An apt pin
+(`preferences.d/99-termux-opencode`, priority `-1`) additionally makes
+`pkg install opencode` a no-op while this package is installed, so even an
+explicit install cannot replace this build; the pin is removed on
+uninstall. User data is never touched.
 
 **Manual alternative:** download `opencode_<ver>_aarch64.deb` and `opencode_<ver>_aarch64.deb.sha256` from [Releases](https://github.com/What-if-Ajeeb/duettone/releases), verify the checksum with `sha256sum -c`, and run `dpkg -i opencode_<ver>_aarch64.deb`.
 
@@ -132,7 +145,7 @@ Packaging never moves or deletes user data.
 ```mermaid
 flowchart LR
     A["Upstream npm tarball\n@opencode/cli-linux-arm64"] --> B["transplant.py + revive_patch.py\nGraft .bun graph onto Android Bun 1.4.4"]
-    C["OpenTUI 0.9.13 + Bionic Patch\nZig 0.17.1 + NDK r30 (API 31)"] --> D["swap_tui.py\nGuard-verified Bionic libopentui.so swap"]
+    C["OpenTUI 0.9.18 + Bionic Patch\nZig 0.17.1 + NDK r30 (API 31)"] --> D["swap_tui.py\nGuard-verified Bionic libopentui.so swap"]
     B --> D
     D --> E["package_deb_native.sh\nLauncher guards + install.sh + control"]
     E --> F["opencode_<ver>_aarch64.deb\n+ .sha256"]
@@ -140,7 +153,7 @@ flowchart LR
 
 1. The official `@opencode/cli-linux-arm64` release tarball supplies the byte-identical JavaScript module graph.
 2. `transplant.py` and `revive_patch.py` graft that module graph onto the pinned official Android Bun (`1.4.4`) ELF with BSS-safe placement.
-3. `build-libopentui-0.9.13.sh` cross-compiles OpenTUI `0.9.13` for `aarch64-linux-android.31` (with TBI untagging and FFI guards), and `swap_tui.py` swaps it into the embedded asset slot.
+3. `build-libopentui-0.9.18.sh` cross-compiles OpenTUI `0.9.18` for `aarch64-linux-android.31` (with TBI untagging and FFI guards), and `swap_tui.py` swaps it into the embedded asset slot.
 4. `package_deb_native.sh` builds the `.deb` and fails closed if the launcher is missing its update-channel guards.
 
 Final runtime acceptance always happens on a real Termux device.
@@ -153,11 +166,11 @@ Final runtime acceptance always happens on a real Termux device.
 
 ```bash
 npm pack "@opencode/cli-linux-arm64@<ver>" --pack-destination "$TMPDIR"
-tools/transplant/build-libopentui-0.9.13.sh
+tools/transplant/build-libopentui-0.9.18.sh
 python3 tools/transplant/transplant.py all --ver <ver> --tgz "$TMPDIR/opencode-cli-linux-arm64-<ver>.tgz"
 python3 tools/transplant/swap_tui.py \
   --binary artifacts/transplant/<ver>/opencode-native-revived \
-  --tui-lib artifacts/transplant/opentui-0.9.13/libopentui.so \
+  --tui-lib artifacts/transplant/opentui-0.9.18/libopentui.so \
   --out artifacts/transplant/<ver>/opencode-native-tui
 ARCH_DEB=aarch64 VERSION=<ver> TRANSPLANT_ROOT="$PWD/artifacts/transplant" \
   bash ./scripts/package/package_deb_native.sh

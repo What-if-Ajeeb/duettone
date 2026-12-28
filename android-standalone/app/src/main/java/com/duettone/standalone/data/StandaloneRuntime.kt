@@ -260,6 +260,10 @@ class StandaloneRuntime(private val context: Context) {
                 "-b", "/proc",
                 "-b", "/sys",
                 "-b", "${tmpDir.absolutePath}:/dev/shm",
+                // link2symlink stores the real files under l2sDir and writes
+                // symlink targets using the host absolute path. Bind l2sDir at
+                // that same path inside the guest so those links resolve.
+                "-b", "${l2sDir.absolutePath}:${l2sDir.absolutePath}",
             )
         )
         if (File("/dev/urandom").exists()) {

@@ -19,7 +19,7 @@ class ProactiveEngineTest {
             .toEpochMilli()
 
     private fun gateInput(
-        nowMs: Long,
+        now: Long,
         triggerKey: String = ProactiveManager.TRIGGER_HEARTBEAT,
         enabled: Boolean = true,
         force: Boolean = false,
@@ -35,7 +35,7 @@ class ProactiveEngineTest {
         quietHoursEnabled = quietHoursEnabled,
         quietStartHour = 23,
         quietEndHour = 7,
-        nowMs = nowMs,
+        nowMs = now,
         zoneId = zone,
     )
 

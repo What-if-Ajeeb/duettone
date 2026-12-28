@@ -36,11 +36,14 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -157,13 +160,26 @@ class MainActivity : ComponentActivity() {
                     vm.openSessionById(sid)
                 }
             }
+            var proactiveWhyDialog by remember { mutableStateOf<String?>(null) }
             val proactiveWhy by pendingProactiveWhy.collectAsStateWithLifecycle()
             LaunchedEffect(proactiveWhy) {
                 val why = proactiveWhy
                 if (!why.isNullOrBlank()) {
                     pendingProactiveWhy.value = null
-                    android.widget.Toast.makeText(this@MainActivity, why, android.widget.Toast.LENGTH_LONG).show()
+                    proactiveWhyDialog = why
                 }
+            }
+            proactiveWhyDialog?.let { whyText ->
+                AlertDialog(
+                    onDismissRequest = { proactiveWhyDialog = null },
+                    title = { Text("Why am I seeing this?") },
+                    text = { Text(whyText) },
+                    confirmButton = {
+                        TextButton(onClick = { proactiveWhyDialog = null }) {
+                            Text("Got it")
+                        }
+                    },
+                )
             }
             val drawerState = rememberDrawerState(DrawerValue.Closed)
             val scope = rememberCoroutineScope()

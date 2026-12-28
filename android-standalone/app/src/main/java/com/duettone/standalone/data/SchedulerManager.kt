@@ -488,8 +488,13 @@ object SchedulerManager {
         val tasksPart = _tasks.value.joinToString("|") { t ->
             "${t.id}:${t.enabled}:${t.nextRunAtMs}:${t.lastRunAtMs}:${t.lastResult.take(80)}"
         }
+        val heartbeatSessionId = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_HB_SESSION_ID, "")
+            .orEmpty()
+            .trim()
         val sessionsPart = runCatching {
             api?.listSessions(limit = 20)
+                ?.filter { it.id != heartbeatSessionId }
                 ?.joinToString("|") { s -> "${s.id}:${s.time.created}:${s.time.updated}" }
                 .orEmpty()
         }.getOrElse { "sessions_unavailable" }

@@ -32,9 +32,9 @@ jobs:
       matrix:
         include:
           - variant: standalone
-            branch: android-standalone
+            branch: main
             android_dir: android-standalone
-            apk_prefix: OpenCode-Standalone
+            apk_prefix: DuetTone-Standalone
             fetch_proot: true
     steps:
       - name: Checkout ${{ matrix.branch }}
@@ -178,17 +178,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-v${{ inputs.version }}"
-          TITLE="OpenCode Android v${{ inputs.version }} (Termux & Standalone)"
+          TITLE="DuetTone Standalone v${{ inputs.version }}"
           NOTES_FILE="$RUNNER_TEMP/release-notes.md"
           cat << 'NOTES' | sed 's/^          //' > "$NOTES_FILE"
-          ## OpenCode Android v${{ inputs.version }}
+          ## DuetTone Standalone v${{ inputs.version }}
 
           | Edition | Package ID | APK |
           | --- | --- | --- |
-          | **OpenCode Termux** | `com.dbj.oc.termux` | `OpenCode-Termux-v${{ inputs.version }}.apk` |
-          | **OpenCode Standalone** | `com.dbj.oc.standalone` | `OpenCode-Standalone-v${{ inputs.version }}.apk` |
+          | **DuetTone Standalone** | `com.duettone.standalone` | `DuetTone-Standalone-v${{ inputs.version }}.apk` |
 
-          Both apps can be installed side-by-side. Verify downloads against `SHA256SUMS.txt`.
+          Verify downloads against `SHA256SUMS.txt`.
           NOTES
           if [ -n "${{ inputs.release_notes }}" ]; then
             printf "\n### What's New\n%s\n" "${{ inputs.release_notes }}" >> "$NOTES_FILE"

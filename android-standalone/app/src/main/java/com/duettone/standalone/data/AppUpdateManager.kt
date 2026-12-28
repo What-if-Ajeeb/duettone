@@ -42,8 +42,8 @@ sealed interface AppUpdateCheckResult {
 }
 
 object AppUpdateManager {
-    const val REPO_OWNER = "DARKBOYJYOTI"
-    const val REPO_NAME = "termux-opencode"
+    const val REPO_OWNER = "What-if-Ajeeb"
+    const val REPO_NAME = "duettone"
     const val REPO_URL = "https://github.com/$REPO_OWNER/$REPO_NAME"
     const val RELEASES_URL = "$REPO_URL/releases"
     const val ISSUES_URL = "$REPO_URL/issues"

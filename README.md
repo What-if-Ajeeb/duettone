@@ -52,7 +52,7 @@ The installer features a responsive Termux CLI with live progress indicators, ve
 > Your data in
 > `~/.config/opencode` / `~/.local/share/opencode` is untouched.
 
-## Android & Desktop Apps (Repository Branches)
+## Android App (Standalone)
 
 This repository is organized into clean, dedicated branches:
 
@@ -60,7 +60,6 @@ This repository is organized into clean, dedicated branches:
 | --- | --- | --- | --- |
 | `main` | **DuetTone CLI** | Termux AArch64 (`.deb`) | Native Bionic CLI + TUI installer (`install.sh`) and unified release workflows |
 | [`android-standalone`](https://github.com/What-if-Ajeeb/duettone/tree/android-standalone) | **DuetTone Standalone** | `com.duettone.standalone` | Self-contained Android client with built-in Debian PRoot Linux engine, Cloudflare DoH proxy, and Shizuku support |
-| [`windows-desktop`](https://github.com/What-if-Ajeeb/duettone/tree/windows-desktop) | **OpenCode Windows** | Windows Desktop | Desktop client branch |
 
 ## Why this build instead of `proot` or the official binary
 

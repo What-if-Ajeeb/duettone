@@ -447,7 +447,7 @@ fun AboutSubPage(
                     ),
                     AboutDocSection(
                         "Maintainer",
-                        "Maintained by DARKBOYJYOTI\nGitHub: ${AppUpdateManager.REPO_OWNER}/${AppUpdateManager.REPO_NAME}",
+                        "Maintained by ${AppUpdateManager.REPO_OWNER}\nGitHub: ${AppUpdateManager.REPO_OWNER}/${AppUpdateManager.REPO_NAME}",
                     ),
                 ),
             )

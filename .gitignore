@@ -27,3 +27,7 @@ android-standalone/.gradle/
 android-standalone/build/
 android-standalone/app/build/
 android-standalone/local.properties
+
+# Local-only branch source copies
+/android-app-branch/
+/android-standalone-branch/

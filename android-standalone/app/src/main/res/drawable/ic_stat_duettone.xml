@@ -3,26 +3,30 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Pure white monochrome <O> vector for Android status bar -->
+    <!-- Pure white monochrome DuetTone status bar mark -->
     <path
-        android:pathData="M7.2,8.2 L3.2,12 L7.2,15.8"
+        android:pathData="M5.5,4.5 H11.5 A7.5,7.5 0 0 1 11.5,19.5 H5.5 Z"
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FFFFFFFF"
         android:strokeWidth="2.1"
         android:strokeLineCap="round"
         android:strokeLineJoin="round" />
     <path
-        android:pathData="M12,8.1 A3.9,3.9 0 1,0 12,15.9 A3.9,3.9 0 1,0 12,8.1 Z"
+        android:pathData="M10.1,11.1 V12.9"
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round" />
     <path
-        android:pathData="M16.8,8.2 L20.8,12 L16.8,15.8"
+        android:pathData="M12.5,9.3 V14.7"
         android:fillColor="@android:color/transparent"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.1"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M14.9,10.5 V13.5"
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.4"
+        android:strokeLineCap="round" />
 </vector>

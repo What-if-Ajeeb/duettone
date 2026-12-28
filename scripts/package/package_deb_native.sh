@@ -23,7 +23,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
-MAINTAINER="${MAINTAINER:-DARKBOYJYOTI (termux-opencode)}"
+MAINTAINER="${MAINTAINER:-DARKBOYJYOTI (DuetTone)}"
 TRANSPLANT_ROOT="${TRANSPLANT_ROOT:-$ROOT_DIR/artifacts/transplant}"
 
 command -v dpkg-deb >/dev/null 2>&1 || {
@@ -100,7 +100,7 @@ hook_enabled() {
 DEB_ROOT="$ROOT_DIR/packing/dpkg-native/work"
 OUT_DIR="$ROOT_DIR/packing/dpkg-native"
 OUT_FILE="$OUT_DIR/${PKG_NAME}_${VERSION}_${ARCH_DEB}.deb"
-DESCRIPTION="OpenCode v2 native Bionic CLI for Android/Termux (termux-opencode build). Full TUI via bionic libopentui.so; zero glibc dependencies."
+DESCRIPTION="OpenCode v2 native Bionic CLI for Android/Termux (DuetTone build). Full TUI via bionic libopentui.so; zero glibc dependencies."
 
 rm -rf "$DEB_ROOT"
 mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT$PREFIX/bin" "$OUT_DIR"
@@ -214,7 +214,7 @@ if [ -d "$PREFDIR" ]; then
   printf 'Package: opencode\nPin: version *\nPin-Priority: -1\n' > "$PREFDIR/99-termux-opencode" 2>/dev/null || true
 fi
 
-echo "OpenCode v2 (termux-opencode build) installed."
+echo "OpenCode v2 (DuetTone build) installed."
 echo "Data layout unchanged: ${XDG_CONFIG_HOME:-$HOME/.config}/opencode etc."
 exit 0
 POSTINST

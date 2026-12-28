@@ -1,11 +1,11 @@
-# AGENTS.md — termux-opencode contributor guide
+# AGENTS.md — DuetTone contributor guide
 
 > Read this file before doing anything in this repository. It is the single
 > source of truth for how this project is built, released, and maintained.
 
 ## 1. Overview
 
-`termux-opencode` ships native OpenCode **v2** (2.x) as the plain `opencode`
+`DuetTone` ships native OpenCode **v2** (2.x) as the plain `opencode`
 command for **Termux on Android (AArch64)**. Pure Bionic runtime, zero glibc
 dependencies, full TUI (libopentui 0.9.18 built in CI). Single branch
 (`main`), v2-only, reproducible builds, verified on a real device.

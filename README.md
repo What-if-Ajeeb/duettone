@@ -1,6 +1,6 @@
 <div align="center">
 
-# OpenCode for Termux (Android AArch64)
+# DuetTone — OpenCode for Termux (Android AArch64)
 
 **Native Bionic `.deb` build of OpenCode v2 with full TUI — no root, no `proot`, no glibc workarounds.**
 
@@ -58,14 +58,14 @@ This repository is organized into four clean, dedicated branches:
 
 | Branch | Edition | Package ID / Target | Description |
 | --- | --- | --- | --- |
-| `main` | **OpenCode Termux CLI** | Termux AArch64 (`.deb`) | Native Bionic CLI + TUI installer (`install.sh`) and unified release workflows |
+| `main` | **DuetTone CLI** | Termux AArch64 (`.deb`) | Native Bionic CLI + TUI installer (`install.sh`) and unified release workflows |
 | [`android-app`](https://github.com/DARKBOYJYOTI/termux-opencode/tree/android-app) | **OpenCode Termux** | `com.dbj.oc.termux` | Kotlin/Compose Android client connecting to your Termux OpenCode engine or remote servers |
 | [`android-standalone`](https://github.com/DARKBOYJYOTI/termux-opencode/tree/android-standalone) | **OpenCode Standalone** | `com.dbj.oc.standalone` | Self-contained Android client with built-in Debian PRoot Linux engine, Cloudflare DoH proxy, and Shizuku support |
 | [`windows-desktop`](https://github.com/DARKBOYJYOTI/termux-opencode/tree/windows-desktop) | **OpenCode Windows** | Windows Desktop | Desktop client branch |
 
 ## Why this build instead of `proot` or the official binary
 
-| Feature | Official Linux Binary | `proot-distro` (Ubuntu/Debian) | `termux-opencode` (Native Bionic) |
+| Feature | Official Linux Binary | `proot-distro` (Ubuntu/Debian) | `DuetTone` (Native Bionic) |
 | --- | --- | --- | --- |
 | Runs directly in Termux | No (`libm.so.6` / glibc error) | Needs container layer | **Yes — pure native Bionic** |
 | Startup & I/O speed | N/A | Slower (`proot` syscall overhead) | **Native speed** |
@@ -118,7 +118,7 @@ Full details: [wiki.md](./wiki.md#uninstall).
 Run the one-line installer above. It downloads the checksum-verified native Bionic `.deb` package from this repository and installs it directly into Termux with `dpkg`.
 
 **Why does the official OpenCode Linux binary fail with `libm.so.6` or `not found` in Termux?**
-The official Linux ARM64 binary is linked against GNU `glibc` and embeds a glibc `libopentui.so`, which Android's Bionic linker cannot load. `termux-opencode` transplants the official module graph onto Android Bun and swaps in a Bionic-compiled `libopentui.so`.
+The official Linux ARM64 binary is linked against GNU `glibc` and embeds a glibc `libopentui.so`, which Android's Bionic linker cannot load. `DuetTone` transplants the official module graph onto Android Bun and swaps in a Bionic-compiled `libopentui.so`.
 
 **Which CPU architectures are supported?**
 64-bit ARM (**AArch64 / arm64**) only. 32-bit `arm` (`armv7l`) and `x86_64` Android emulators are not supported.

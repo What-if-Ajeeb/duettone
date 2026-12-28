@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# termux-opencode installer — installs the latest (or pinned) v2 `opencode`
+# DuetTone installer — installs the latest (or pinned) v2 `opencode`
 # release package for Termux on Android (AArch64).
 #
 # Usage:
@@ -80,12 +80,12 @@ banner() {
 	_box_top "$C_CYAN"
 	if (( INNER_W >= 44 )); then
 		_box_row "$C_CYAN" \
-			"termux-opencode · native OpenCode" \
-			"${C_BOLD}termux-opencode${C_OFF} ${C_DIM}·${C_OFF} native OpenCode"
+			"DuetTone · native OpenCode" \
+			"${C_BOLD}DuetTone${C_OFF} ${C_DIM}·${C_OFF} native OpenCode"
 	else
 		_box_row "$C_CYAN" \
-			"termux-opencode" \
-			"${C_BOLD}termux-opencode${C_OFF}"
+			"DuetTone" \
+			"${C_BOLD}DuetTone${C_OFF}"
 	fi
 	_box_bottom "$C_CYAN"
 	printf '\n'

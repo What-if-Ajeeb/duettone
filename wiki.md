@@ -1,4 +1,4 @@
-# OpenCode on Termux (Android AArch64) — Wiki
+# DuetTone — OpenCode on Termux (Android AArch64) Wiki
 
 Complete reference for installing, updating, uninstalling, troubleshooting, and building native **OpenCode v2** (`opencode`, 2.x) packages for Termux on Android (AArch64).
 
@@ -19,7 +19,7 @@ Complete reference for installing, updating, uninstalling, troubleshooting, and 
 
 ## About
 
-`termux-opencode` packages official OpenCode v2 releases as native Bionic binaries for Termux. The command is the plain `opencode` name and the data layout is the official plain structure, so plugins, MCP setups, and scripts work without patching.
+`DuetTone` packages official OpenCode v2 releases as native Bionic binaries for Termux. The command is the plain `opencode` name and the data layout is the official plain structure, so plugins, MCP setups, and scripts work without patching.
 
 This repository — its releases, installer, and launch updater — is the only supported upgrade path. The official installer, official auto-update, and official glibc binaries are never mixed into these packages.
 

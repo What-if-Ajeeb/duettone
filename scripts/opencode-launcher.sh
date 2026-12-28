@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/bash
-# opencode launcher — termux-opencode build (v2 runtime, plain `opencode` name).
+# opencode launcher — DuetTone build (v2 runtime, plain `opencode` name).
 #
 # Data layout is the OFFICIAL opencode structure: the v2 runtime reads the
 # plain XDG roots (`<root>/opencode`), exactly like upstream. This launcher

@@ -18,11 +18,7 @@ __pycache__/
 .ai/
 .omo/
 
-# Android app build outputs
-android-app/.gradle/
-android-app/build/
-android-app/app/build/
-android-app/local.properties
+# Android build outputs
 *.apk
 *.aab
 

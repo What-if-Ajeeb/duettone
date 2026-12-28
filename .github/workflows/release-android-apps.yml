@@ -1,4 +1,4 @@
-name: Release Android Apps (OpenCode Termux & Standalone)
+name: Release DuetTone Standalone (Android)
 
 on:
   workflow_dispatch:
@@ -31,11 +31,6 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - variant: termux
-            branch: android-app
-            android_dir: android-app
-            apk_prefix: OpenCode-Termux
-            fetch_proot: false
           - variant: standalone
             branch: android-standalone
             android_dir: android-standalone

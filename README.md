@@ -54,12 +54,11 @@ The installer features a responsive Termux CLI with live progress indicators, ve
 
 ## Android & Desktop Apps (Repository Branches)
 
-This repository is organized into four clean, dedicated branches:
+This repository is organized into clean, dedicated branches:
 
 | Branch | Edition | Package ID / Target | Description |
 | --- | --- | --- | --- |
 | `main` | **DuetTone CLI** | Termux AArch64 (`.deb`) | Native Bionic CLI + TUI installer (`install.sh`) and unified release workflows |
-| [`android-app`](https://github.com/What-if-Ajeeb/duettone/tree/android-app) | **DuetTone** | `com.duettone.app` | Kotlin/Compose Android client connecting to your Termux OpenCode engine or remote servers |
 | [`android-standalone`](https://github.com/What-if-Ajeeb/duettone/tree/android-standalone) | **DuetTone Standalone** | `com.duettone.standalone` | Self-contained Android client with built-in Debian PRoot Linux engine, Cloudflare DoH proxy, and Shizuku support |
 | [`windows-desktop`](https://github.com/What-if-Ajeeb/duettone/tree/windows-desktop) | **OpenCode Windows** | Windows Desktop | Desktop client branch |
 

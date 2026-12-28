@@ -1,0 +1,26 @@
+# Shell unit tests (bats)
+#
+# Runs unit tests for the launcher, installer, packaging, and shell helpers.
+# Final runtime acceptance stays on real Termux devices.
+
+name: Unit Tests
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  bats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show environment
+        run: |
+          bash --version | head -1
+          python3 --version
+
+      - name: Run shell unit tests
+        run: ./tests/run.sh

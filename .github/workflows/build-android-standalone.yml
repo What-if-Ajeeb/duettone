@@ -3,6 +3,7 @@ name: Build DuetTone Standalone (Android)
 on:
   push:
     branches:
+      - main
       - android-standalone
     paths:
       - "android-standalone/**"

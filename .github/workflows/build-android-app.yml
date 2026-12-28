@@ -3,6 +3,7 @@ name: Build DuetTone (Android)
 on:
   push:
     branches:
+      - main
       - android-app
     paths:
       - "android-app/**"

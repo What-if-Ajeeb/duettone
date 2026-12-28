@@ -33,10 +33,12 @@ jobs:
         include:
           - variant: termux
             branch: android-app
+            android_dir: android-app
             apk_prefix: OpenCode-Termux
             fetch_proot: false
           - variant: standalone
             branch: android-standalone
+            android_dir: android-standalone
             apk_prefix: OpenCode-Standalone
             fetch_proot: true
     steps:
@@ -47,17 +49,17 @@ jobs:
 
       - name: Fetch Google Sans Flex & JetBrains Mono fonts
         run: |
-          mkdir -p android-app/app/src/main/res/font
+          mkdir -p ${{ matrix.android_dir }}/app/src/main/res/font
           curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/googlesansflex/GoogleSansFlex%5BROND%2Copsz%2Cslnt%2Cwdth%2Cwght%5D.ttf" \
-            -o android-app/app/src/main/res/font/google_sans_flex_variable.ttf
+            -o ${{ matrix.android_dir }}/app/src/main/res/font/google_sans_flex_variable.ttf
           curl -fsSL "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Regular.ttf" \
-            -o android-app/app/src/main/res/font/jetbrains_mono_regular.ttf
+            -o ${{ matrix.android_dir }}/app/src/main/res/font/jetbrains_mono_regular.ttf
           curl -fsSL "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Medium.ttf" \
-            -o android-app/app/src/main/res/font/jetbrains_mono_medium.ttf
+            -o ${{ matrix.android_dir }}/app/src/main/res/font/jetbrains_mono_medium.ttf
           curl -fsSL "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-SemiBold.ttf" \
-            -o android-app/app/src/main/res/font/jetbrains_mono_semibold.ttf
+            -o ${{ matrix.android_dir }}/app/src/main/res/font/jetbrains_mono_semibold.ttf
           curl -fsSL "https://raw.githubusercontent.com/JetBrains/JetBrainsMono/master/fonts/ttf/JetBrainsMono-Bold.ttf" \
-            -o android-app/app/src/main/res/font/jetbrains_mono_bold.ttf
+            -o ${{ matrix.android_dir }}/app/src/main/res/font/jetbrains_mono_bold.ttf
 
       - name: Fetch & patch embedded proot runtime (arm64-v8a)
         if: matrix.fetch_proot == true
@@ -79,7 +81,7 @@ jobs:
                   pkgs[p] = meta["Filename"]
 
           assert len(pkgs) == 3, f"Missing packages: {pkgs}"
-          out_dir = "android-app/app/src/main/jniLibs/arm64-v8a"
+          out_dir = "${{ matrix.android_dir }}/app/src/main/jniLibs/arm64-v8a"
           os.makedirs(out_dir, exist_ok=True)
 
           with tempfile.TemporaryDirectory() as tmp:
@@ -134,7 +136,7 @@ jobs:
           echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Lint & Build Signed Release APK
-        working-directory: android-app
+        working-directory: ${{ matrix.android_dir }}
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -148,7 +150,7 @@ jobs:
       - name: Stage Named Release APK
         run: |
           mkdir -p release-assets
-          cp android-app/app/build/outputs/apk/release/app-release.apk \
+          cp ${{ matrix.android_dir }}/app/build/outputs/apk/release/app-release.apk \
             "release-assets/${{ matrix.apk_prefix }}-v${{ inputs.version }}.apk"
 
       - name: Upload Release Asset

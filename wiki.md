@@ -29,26 +29,26 @@ This repository — its releases, installer, and launch updater — is the only 
 - **~1 GB** free storage space
 - **No root** and **no `proot`** required
 
-> **Android below 12 (Android 9–11):** `libopentui.so` is built against Android API 31, so Android 12+ is the officially supported baseline. Users on older Android versions are welcome to test it — if you run into any issue or `dlopen` error, please [open an issue](https://github.com/DARKBOYJYOTI/termux-opencode/issues/new) with your Android version, device model, and full error output.
+> **Android below 12 (Android 9–11):** `libopentui.so` is built against Android API 31, so Android 12+ is the officially supported baseline. Users on older Android versions are welcome to test it — if you run into any issue or `dlopen` error, please [open an issue](https://github.com/What-if-Ajeeb/duettone/issues/new) with your Android version, device model, and full error output.
 
 ## Install
 
 One-line installer — updates Termux package lists, ensures `curl` + `ca-certificates`, downloads the latest release with a live progress bar, verifies its SHA-256 checksum, removes any legacy `opencode1` package (user data untouched), installs via `dpkg`, and verifies `opencode --version`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash
 ```
 
 Install a specific v2 version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash -s -- -v 2.6.6
+curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash -s -- -v 2.6.6
 ```
 
 Force reinstall of the same version:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash -s -- --reinstall
+curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash -s -- --reinstall
 ```
 
 The installer never touches your shell config, never adds aliases, and never contacts the official OpenCode update channel.
@@ -66,7 +66,7 @@ also declares `Conflicts`/`Replaces`/`Provides: opencode` so a manual
 explicit install cannot replace this build; the pin is removed on
 uninstall. User data is never touched.
 
-**Manual alternative:** download `opencode_<ver>_aarch64.deb` and `opencode_<ver>_aarch64.deb.sha256` from [Releases](https://github.com/DARKBOYJYOTI/termux-opencode/releases), verify the checksum with `sha256sum -c`, and run `dpkg -i opencode_<ver>_aarch64.deb`.
+**Manual alternative:** download `opencode_<ver>_aarch64.deb` and `opencode_<ver>_aarch64.deb.sha256` from [Releases](https://github.com/What-if-Ajeeb/duettone/releases), verify the checksum with `sha256sum -c`, and run `dpkg -i opencode_<ver>_aarch64.deb`.
 
 ## Upgrade
 
@@ -189,7 +189,7 @@ opencode --version
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | `Could not detect the installation method` | In-process update triggered from inside TUI (blocked by design) | Use `opencode upgrade` or the launch `[y/N]` prompt |
-| TUI fails or hangs at start | glibc `libopentui.so` still embedded or Android API < 31 | Re-run `swap_tui.py`; on Android < 12, [open an issue](https://github.com/DARKBOYJYOTI/termux-opencode/issues/new) with the exact error |
+| TUI fails or hangs at start | glibc `libopentui.so` still embedded or Android API < 31 | Re-run `swap_tui.py`; on Android < 12, [open an issue](https://github.com/What-if-Ajeeb/duettone/issues/new) with the exact error |
 | `downgrade is not supported` | Requested version is older than installed | Only upgrades (or `--reinstall` for the same version) are supported |
 | `No command opencode1 found` | Stale `alias opencode="opencode1"` in `~/.bashrc` | Remove the alias line from your shell config |
 | No update prompt though a newer release exists | Cache < 24 h, non-TTY, offline, or opted out | Wait 24 h, check network, or unset `TERMUX_OPENCODE_UPDATE_CHECK` |

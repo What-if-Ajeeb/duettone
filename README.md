@@ -4,28 +4,28 @@
 
 **Native Bionic `.deb` build of OpenCode v2 with full TUI — no root, no `proot`, no glibc workarounds.**
 
-[![Build](https://github.com/DARKBOYJYOTI/termux-opencode/actions/workflows/build-opencode-native.yml/badge.svg?branch=main)](https://github.com/DARKBOYJYOTI/termux-opencode/actions/workflows/build-opencode-native.yml)
-[![Unit Tests](https://github.com/DARKBOYJYOTI/termux-opencode/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/DARKBOYJYOTI/termux-opencode/actions/workflows/tests.yml)
-[![Latest Release](https://img.shields.io/github/v/release/DARKBOYJYOTI/termux-opencode?label=release&style=flat-square&color=1f6feb)](https://github.com/DARKBOYJYOTI/termux-opencode/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/DARKBOYJYOTI/termux-opencode/total?style=flat-square&color=3fb950)](https://github.com/DARKBOYJYOTI/termux-opencode/releases)
+[![Build](https://github.com/What-if-Ajeeb/duettone/actions/workflows/build-opencode-native.yml/badge.svg?branch=main)](https://github.com/What-if-Ajeeb/duettone/actions/workflows/build-opencode-native.yml)
+[![Unit Tests](https://github.com/What-if-Ajeeb/duettone/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/What-if-Ajeeb/duettone/actions/workflows/tests.yml)
+[![Latest Release](https://img.shields.io/github/v/release/What-if-Ajeeb/duettone?label=release&style=flat-square&color=1f6feb)](https://github.com/What-if-Ajeeb/duettone/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/What-if-Ajeeb/duettone/total?style=flat-square&color=3fb950)](https://github.com/What-if-Ajeeb/duettone/releases)
 [![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031%2B)-3ddc84?style=flat-square)](./wiki.md#requirements)
 [![Termux AArch64](https://img.shields.io/badge/Termux-AArch64%20(arm64)-0a66c2?style=flat-square)](https://termux.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-8b949e?style=flat-square)](./LICENSE)
-[![GitMCP](https://img.shields.io/endpoint?url=https://gitmcp.io/badge/DARKBOYJYOTI/termux-opencode)](https://gitmcp.io/DARKBOYJYOTI/termux-opencode)
+[![GitMCP](https://img.shields.io/endpoint?url=https://gitmcp.io/badge/What-if-Ajeeb/duettone)](https://gitmcp.io/What-if-Ajeeb/duettone)
 
-[Quick Install](#install-opencode-on-termux) · [Why Native Bionic](#why-this-build-instead-of-proot-or-the-official-binary) · [Upgrade](#upgrade) · [Wiki](./wiki.md) · [FAQ](#faq) · [Report an Issue](https://github.com/DARKBOYJYOTI/termux-opencode/issues/new)
+[Quick Install](#install-opencode-on-termux) · [Why Native Bionic](#why-this-build-instead-of-proot-or-the-official-binary) · [Upgrade](#upgrade) · [Wiki](./wiki.md) · [FAQ](#faq) · [Report an Issue](https://github.com/What-if-Ajeeb/duettone/issues/new)
 
 </div>
 
 Run **[OpenCode](https://opencode.ai) v2** natively on **Termux / Android (arm64 / AArch64)** with a single command.
 The runtime links directly against Android's Bionic `libc.so` and ships a CI-rebuilt Bionic `libopentui.so` (**0.9.18**) for the full terminal UI.
 
-**Latest release:** [opencode 2.6.6](https://github.com/DARKBOYJYOTI/termux-opencode/releases/latest) · Tested on Android 12 through Android 16 (Termux, AArch64).
+**Latest release:** [opencode 2.6.6](https://github.com/What-if-Ajeeb/duettone/releases/latest) · Tested on Android 12 through Android 16 (Termux, AArch64).
 
 ## Install OpenCode on Termux
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DARKBOYJYOTI/termux-opencode/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/What-if-Ajeeb/duettone/main/install.sh | bash
 ```
 
 If an older installer stopped at `sleep: libcrypto.so.3` during an upgrade,
@@ -59,9 +59,9 @@ This repository is organized into four clean, dedicated branches:
 | Branch | Edition | Package ID / Target | Description |
 | --- | --- | --- | --- |
 | `main` | **DuetTone CLI** | Termux AArch64 (`.deb`) | Native Bionic CLI + TUI installer (`install.sh`) and unified release workflows |
-| [`android-app`](https://github.com/DARKBOYJYOTI/termux-opencode/tree/android-app) | **OpenCode Termux** | `com.dbj.oc.termux` | Kotlin/Compose Android client connecting to your Termux OpenCode engine or remote servers |
-| [`android-standalone`](https://github.com/DARKBOYJYOTI/termux-opencode/tree/android-standalone) | **OpenCode Standalone** | `com.dbj.oc.standalone` | Self-contained Android client with built-in Debian PRoot Linux engine, Cloudflare DoH proxy, and Shizuku support |
-| [`windows-desktop`](https://github.com/DARKBOYJYOTI/termux-opencode/tree/windows-desktop) | **OpenCode Windows** | Windows Desktop | Desktop client branch |
+| [`android-app`](https://github.com/What-if-Ajeeb/duettone/tree/android-app) | **DuetTone** | `com.duettone.app` | Kotlin/Compose Android client connecting to your Termux OpenCode engine or remote servers |
+| [`android-standalone`](https://github.com/What-if-Ajeeb/duettone/tree/android-standalone) | **DuetTone Standalone** | `com.duettone.standalone` | Self-contained Android client with built-in Debian PRoot Linux engine, Cloudflare DoH proxy, and Shizuku support |
+| [`windows-desktop`](https://github.com/What-if-Ajeeb/duettone/tree/windows-desktop) | **OpenCode Windows** | Windows Desktop | Desktop client branch |
 
 ## Why this build instead of `proot` or the official binary
 
@@ -110,7 +110,7 @@ Full details: [wiki.md](./wiki.md#uninstall).
 - **No root** and **no `proot`** required
 
 > **Using Android below 12 (Android 9, 10, or 11)?**
-> `libopentui.so` is compiled against Android API 31, so Android 12+ is the officially supported baseline. You are welcome to try it on older Android versions — if you hit any crash or `dlopen` error, please [open an issue](https://github.com/DARKBOYJYOTI/termux-opencode/issues/new) with your Android version, device model, and the exact error output.
+> `libopentui.so` is compiled against Android API 31, so Android 12+ is the officially supported baseline. You are welcome to try it on older Android versions — if you hit any crash or `dlopen` error, please [open an issue](https://github.com/What-if-Ajeeb/duettone/issues/new) with your Android version, device model, and the exact error output.
 
 ## FAQ
 

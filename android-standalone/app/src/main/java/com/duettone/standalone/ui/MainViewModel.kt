@@ -899,6 +899,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val fallbackAgents = listOf(
                 AgentInfo(id = "build", name = "build", description = "Default coding agent — edits files & runs tools"),
                 AgentInfo(id = "plan", name = "plan", description = "Read-only planning & architecture mode"),
+                AgentInfo(id = "proactive", name = "Proactive", description = "Proactive monitoring, briefings & autonomous follow-ups"),
             )
             val agents = if (fetchedAgents.isNotEmpty()) fetchedAgents else fallbackAgents
             val models = runCatching { api.listModels(dir) }.getOrDefault(emptyList()).filter { it.enabled }
@@ -1598,6 +1599,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val agents = if (fetchedAgents.isNotEmpty()) fetchedAgents else listOf(
             AgentInfo(id = "build", name = "build", description = "Default coding agent — edits files & runs tools"),
             AgentInfo(id = "plan", name = "plan", description = "Read-only planning & architecture mode"),
+            AgentInfo(id = "proactive", name = "Proactive", description = "Proactive monitoring, briefings & autonomous follow-ups"),
         )
         val models = modelsDef.await().filter { it.enabled }
         val defaultModelObj = defaultModelObjDef.await()
@@ -3161,6 +3163,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ── Agents, Models, Skills, MCPs, Permissions, Settings ──────────────────
+
+    fun runHeartbeatNow() {
+        viewModelScope.launch {
+            val appCtx = getApplication<Application>()
+            com.duettone.standalone.data.SchedulerManager.init(appCtx)
+            if (_state.value.connection != ConnectionState.CONNECTED) {
+                showToast("Server offline — connect or start the engine first")
+                return@launch
+            }
+            showToast("Running Proactive heartbeat...")
+            val status = com.duettone.standalone.data.SchedulerManager.runHeartbeatNow(appCtx, api)
+            showToast(status)
+        }
+    }
 
     fun selectAgent(agent: AgentInfo) {
         toggleAgentPicker(false)

@@ -69,6 +69,14 @@ object SchedulerManager {
     private const val MAX_REPLY_POLL_ATTEMPTS = 45
     private const val REPLY_POLL_INTERVAL_MS = 2_000L
 
+    val DEFAULT_HEARTBEAT_CHECKLIST = """
+        - Review recent chats for unanswered questions, commitments, or follow-ups that need attention.
+        - Check scheduled tasks and reminders for anything due, overdue, or failed.
+        - If Android notification access is enabled, scan recent notifications for urgent items I may have missed (never mark them read or reply without approval).
+        - Remember important findings with `opencode-memory` and avoid alerting about the same item twice.
+        - If nothing needs my attention, reply with ONLY `[SILENT]`.
+    """.trimIndent()
+
     private data class TaskExecResult(
         val summary: String,
         val retryLater: Boolean = false,
@@ -227,10 +235,15 @@ object SchedulerManager {
         synchronized(lock) {
             val appCtx = context.applicationContext
             val cur = _heartbeat.value
+            val nextEnabled = enabled ?: cur.enabled
+            var nextChecklist = if (checklist != null) checklist.trim() else cur.checklist
+            if (nextEnabled && nextChecklist.isBlank()) {
+                nextChecklist = DEFAULT_HEARTBEAT_CHECKLIST
+            }
             val next = cur.copy(
-                enabled = enabled ?: cur.enabled,
+                enabled = nextEnabled,
                 intervalMinutes = (intervalMinutes ?: cur.intervalMinutes).coerceIn(5, 1440),
-                checklist = checklist?.trim() ?: cur.checklist,
+                checklist = nextChecklist,
                 quietHoursEnabled = quietHoursEnabled ?: cur.quietHoursEnabled,
                 quietStartHour = (quietStartHour ?: cur.quietStartHour).coerceIn(0, 23),
                 quietEndHour = (quietEndHour ?: cur.quietEndHour).coerceIn(0, 23),
@@ -243,11 +256,37 @@ object SchedulerManager {
                 .putInt(KEY_HB_QUIET_START, next.quietStartHour)
                 .putInt(KEY_HB_QUIET_END, next.quietEndHour)
                 .apply()
-            if (checklist != null) {
+            if (checklist != null || next.checklist != cur.checklist) {
                 writeAtomic(File(schedulerDir(appCtx), "HEARTBEAT.md"), next.checklist)
                 mirrorHeartbeatToDebianLocked(appCtx)
             }
         }
+    }
+
+    /**
+     * Runs one heartbeat check immediately on demand (ignores quiet hours/interval)
+     * and records the result in the persisted heartbeat status.
+     */
+    suspend fun runHeartbeatNow(context: Context, api: OpenCodeApi?): String {
+        init(context)
+        val appCtx = context.applicationContext
+        if (api == null || api.baseUrl.isBlank()) return "Skipped (server offline)"
+        var checklist = _heartbeat.value.checklist
+        if (checklist.isBlank()) {
+            checklist = DEFAULT_HEARTBEAT_CHECKLIST
+            updateHeartbeat(appCtx, checklist = checklist)
+        }
+        val status = executeHeartbeat(appCtx, checklist, api)
+        val ranAt = System.currentTimeMillis()
+        synchronized(lock) {
+            val updated = _heartbeat.value.copy(lastRunAtMs = ranAt, lastStatus = status.take(200))
+            _heartbeat.value = updated
+            appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putLong(KEY_HB_LAST_RUN, ranAt)
+                .putString(KEY_HB_LAST_STATUS, updated.lastStatus)
+                .apply()
+        }
+        return status
     }
 
     private fun isWithinQuietHours(startHour: Int, endHour: Int): Boolean {
@@ -361,7 +400,10 @@ object SchedulerManager {
             return TaskExecResult("Server offline — will retry in 2m", retryLater = true)
         }
         return runCatching {
-            val session = api.createSession("Scheduled: ${task.name}")
+            val session = api.createSession(
+                title = "Scheduled: ${task.name}",
+                agent = StandaloneRuntime.PROACTIVE_AGENT_ID,
+            )
             val dispatchMs = System.currentTimeMillis()
             val promptWithClock = DeviceTimeHelper.buildTurnOneClockTag(appCtx) +
                 "[Scheduled Task: ${task.name}]\n${task.prompt}\n(If everything is fine and no user notification is needed, reply with ONLY `[SILENT]`.)"
@@ -406,14 +448,17 @@ object SchedulerManager {
                 "Run this periodic Heartbeat checklist. If everything is normal and nothing needs user attention, reply with ONLY `[SILENT]`.\n\n$checklist"
             val dispatchMs = System.currentTimeMillis()
             if (sessionId.isBlank()) {
-                val created = api.createSession("Heartbeat")
+                val created = api.createSession("Heartbeat", agent = StandaloneRuntime.PROACTIVE_AGENT_ID)
                 sessionId = created.id
                 prefs.edit().putString(KEY_HB_SESSION_ID, sessionId).apply()
+            } else {
+                // Ensure an older heartbeat session (created before the Proactive agent existed) is migrated
+                runCatching { api.switchAgent(sessionId, StandaloneRuntime.PROACTIVE_AGENT_ID) }
             }
             val sent = runCatching { api.sendPrompt(sessionId, prompt, emptyList()) }
             if (sent.isFailure) {
                 // Reusable session may have been deleted on server — recreate cleanly once
-                val recreated = api.createSession("Heartbeat")
+                val recreated = api.createSession("Heartbeat", agent = StandaloneRuntime.PROACTIVE_AGENT_ID)
                 sessionId = recreated.id
                 prefs.edit().putString(KEY_HB_SESSION_ID, sessionId).apply()
                 api.sendPrompt(sessionId, prompt, emptyList())

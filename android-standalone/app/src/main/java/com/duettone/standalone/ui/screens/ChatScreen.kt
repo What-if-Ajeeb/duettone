@@ -2360,8 +2360,9 @@ fun ChatScreen(
                     fun agentRank(id: String): Int = when (id.lowercase()) {
                         "build" -> 0
                         "plan" -> 1
-                        "general" -> 2
-                        else -> 3
+                        "proactive" -> 2
+                        "general" -> 3
+                        else -> 4
                     }
                     state.agents.sortedBy { agentRank(it.id) }
                 }

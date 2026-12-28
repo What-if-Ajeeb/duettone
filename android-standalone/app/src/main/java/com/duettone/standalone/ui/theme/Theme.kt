@@ -373,6 +373,7 @@ fun OpenCodeTheme(
  * Official OpenCode agent accent colors:
  * - build: Blue
  * - plan: Purple / Violet
+ * - proactive: Amber (background monitoring & briefings)
  * - general: Emerald Green
  * - explore: Cyan
  * - custom agents: deterministic vibrant palette
@@ -382,6 +383,7 @@ fun agentAccentColor(agentId: String?, isDark: Boolean): Color {
     return when (key) {
         "build", "" -> if (isDark) Color(0xFF5C9CF5) else Color(0xFF2563EB)
         "plan" -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+        "proactive" -> if (isDark) Color(0xFFFBBF24) else Color(0xFFD97706)
         "general" -> if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
         "explore" -> if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
         else -> {

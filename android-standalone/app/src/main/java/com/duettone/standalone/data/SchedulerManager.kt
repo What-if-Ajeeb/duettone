@@ -356,7 +356,10 @@ object SchedulerManager {
             // Heartbeat check — deterministic Proactive gate runs BEFORE any LLM call.
             val hb = _heartbeat.value
             val intervalMs = hb.intervalMinutes.coerceAtLeast(5) * 60_000L
-            if (hb.enabled && hb.checklist.isNotBlank() && (hb.lastRunAtMs == 0L || now - hb.lastRunAtMs >= intervalMs)) {
+            val cliSignalPending = ProactiveManager.hasRecentCliSignal(appCtx, hb.lastRunAtMs)
+            if (hb.enabled && hb.checklist.isNotBlank() &&
+                (hb.lastRunAtMs == 0L || now - hb.lastRunAtMs >= intervalMs || cliSignalPending)
+            ) {
                 if (hb.quietHoursEnabled && isWithinQuietHours(hb.quietStartHour, hb.quietEndHour)) {
                     val endLabel = DeviceTimeHelper.formatTime(appCtx, hb.quietEndHour, 0)
                     val quietMsg = "Quiet hours (paused until $endLabel)"
@@ -498,20 +501,37 @@ object SchedulerManager {
                 ?.joinToString("|") { s -> "${s.id}:${s.time.created}:${s.time.updated}" }
                 .orEmpty()
         }.getOrElse { "sessions_unavailable" }
-        return ProactiveEngine.stateFingerprint(listOf(checklist.trim(), tasksPart, sessionsPart))
+        val signalsPart = ProactiveManager.state.value.signalInbox
+            .takeLast(10)
+            .joinToString("|") { s -> "${s.source}:${s.receivedAtMs}:${s.dedupeKey}" }
+        return ProactiveEngine.stateFingerprint(listOf(checklist.trim(), tasksPart, sessionsPart, signalsPart))
     }
 
     private fun buildBoundedHeartbeatContext(appCtx: Context): String {
         val hb = _heartbeat.value
+        val proactive = ProactiveManager.state.value
         val taskLines = _tasks.value.take(10).joinToString("; ") { t ->
             "${t.name.take(30)}[${if (t.enabled) "on" else "off"}]"
         }.take(500)
+        val signalLines = proactive.signalInbox.takeLast(5).joinToString("; ") { signal ->
+            val src = if (signal.appPackage.isNotBlank()) {
+                "${signal.source}:${signal.appPackage.take(40)}"
+            } else {
+                signal.source
+            }
+            val body = "${signal.title} ${signal.text}".trim().take(120)
+            "[$src] $body"
+        }.take(600)
+        val pendingApprovals = proactive.approvals.count { it.status == ProactiveApprovalStatus.PENDING }
         return buildString {
             appendLine("Local time: ${DeviceTimeHelper.formatDateTime(appCtx, System.currentTimeMillis())}")
             appendLine("Agent: @${StandaloneRuntime.PROACTIVE_AGENT_ID}")
             appendLine("Last status: ${hb.lastStatus.take(120).ifBlank { "none" }}")
             appendLine("Scheduled tasks (bounded): ${taskLines.ifBlank { "none" }}")
-        }.trim().take(1000)
+            appendLine("Recent signals (bounded): ${signalLines.ifBlank { "none" }}")
+            appendLine("Queued digest: ${proactive.digestQueue.size} · pending approvals: $pendingApprovals")
+            appendLine("Notification ingestion: ${if (proactive.notificationIngestionEnabled) "on" else "off"}")
+        }.trim().take(1500)
     }
 
     private fun recordHeartbeatStatus(
@@ -611,12 +631,25 @@ object SchedulerManager {
                 "No action at $stamp"
             }
             ProactiveAction.QUEUE_DIGEST -> {
-                ProactiveManager.applyNonInterruptDecision(appCtx, decision, now)
+                ProactiveManager.queueDigest(appCtx, decision, ProactiveManager.TRIGGER_HEARTBEAT, now)
                 "Digest queued at $stamp"
             }
             ProactiveAction.EXECUTE_SAFE_TOOL -> {
-                ProactiveManager.applyNonInterruptDecision(appCtx, decision, now)
-                "Safe tool proposed (Phase 1: not executed) at $stamp"
+                val request = ProactiveManager.requestApproval(
+                    context = appCtx,
+                    decision = decision,
+                    triggerKey = ProactiveManager.TRIGGER_HEARTBEAT,
+                    nowMs = now,
+                )
+                val approval = request.approval
+                if (request.created && approval != null) {
+                    ProactiveNotifier.postApprovalNeeded(appCtx, approval)
+                    "Approval requested at $stamp: ${approval.summary.take(80)}"
+                } else if (approval != null) {
+                    "Approval already pending at $stamp"
+                } else {
+                    "Safe tool ignored (not allowlisted) at $stamp"
+                }
             }
             ProactiveAction.INTERRUPT -> {
                 when (val claim = ProactiveManager.claimInterrupt(

@@ -203,6 +203,42 @@ class StandaloneNotificationListener : NotificationListenerService() {
         connectLatchRef.getAndSet(null)?.countDown()
     }
 
+    /**
+     * Phase 2 proactive ingestion: if the user enabled notification ingestion in
+     * Settings, record real-time posted notifications into the bounded proactive
+     * signal inbox. The proactive decision engine picks them up in its next
+     * heartbeat context (no auto-reply, no auto-dismiss, no reads of other data).
+     */
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        if (sbn == null) return
+        runCatching {
+            val ctx = applicationContext
+            if (sbn.packageName == ctx.packageName) return
+            if (sbn.isOngoing) return
+            val notification = sbn.notification ?: return
+            val flags = notification.flags
+            if ((flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+            if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) return
+            ProactiveManager.init(ctx)
+            if (!ProactiveManager.isNotificationIngestionEnabled(ctx)) return
+            val extras = notification.extras ?: Bundle.EMPTY
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+            val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+            val text = bigText.ifBlank {
+                extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+            }
+            if (title.isBlank() && text.isBlank()) return
+            ProactiveManager.ingestSignal(
+                context = ctx,
+                source = "notification",
+                appPackage = sbn.packageName,
+                title = title,
+                text = text,
+            )
+        }
+    }
+
     override fun onListenerDisconnected() {
         if (instance === this) instance = null
         super.onListenerDisconnected()

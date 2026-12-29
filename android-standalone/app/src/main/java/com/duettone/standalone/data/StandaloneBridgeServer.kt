@@ -209,6 +209,9 @@ class StandaloneBridgeServer(private val context: Context) {
                     pathOnly == "/cron/delete" -> handleCronDelete(s, q)
                     pathOnly == "/heartbeat/view" -> handleHeartbeatView(s)
                     pathOnly == "/heartbeat/save" -> handleHeartbeatSave(s, bodyText)
+                    pathOnly == "/proactive/signal" && method == "POST" -> handleProactiveSignal(s, q, bodyText)
+                    pathOnly == "/proactive/signals" -> handleProactiveSignals(s, q)
+                    pathOnly == "/proactive/status" -> handleProactiveStatus(s)
                     else -> writeResponse(s, 404, "Not Found")
                 }
             }
@@ -1286,6 +1289,75 @@ class StandaloneBridgeServer(private val context: Context) {
         val content = bodyText.trim()
         SchedulerManager.updateHeartbeat(context, checklist = content)
         writeResponse(s, 200, "OK: Saved HEARTBEAT.md (${content.length} chars)")
+    }
+
+    private fun handleProactiveSignal(s: Socket, q: Map<String, String>, bodyText: String) {
+        ProactiveManager.init(context)
+        val queryTitle = q["title"].orEmpty().trim()
+        val title: String
+        val text: String
+        if (queryTitle.isNotEmpty()) {
+            title = queryTitle
+            text = bodyText.ifBlank { q["text"].orEmpty() }.trim()
+        } else {
+            val lines = bodyText.lines()
+            title = lines.firstOrNull()?.trim().orEmpty()
+            text = if (lines.size > 1) lines.drop(1).joinToString(" ").trim() else ""
+        }
+        if (title.isBlank() && text.isBlank()) {
+            writeResponse(s, 400, "Missing signal title/message")
+            return
+        }
+        ProactiveManager.ingestSignal(
+            context = context,
+            source = "cli",
+            appPackage = "cli",
+            title = title.ifBlank { "CLI signal" },
+            text = text,
+        )
+        writeResponse(s, 200, "OK: signal recorded")
+    }
+
+    private fun handleProactiveSignals(s: Socket, q: Map<String, String>) {
+        ProactiveManager.init(context)
+        val limit = q["limit"]?.toIntOrNull()?.coerceIn(1, 50) ?: 20
+        val inbox = ProactiveManager.state.value.signalInbox.takeLast(limit)
+        if (inbox.isEmpty()) {
+            writeResponse(s, 200, "No signals.")
+            return
+        }
+        val out = inbox.joinToString("\n") { signal ->
+            val src = if (signal.appPackage.isNotBlank()) {
+                "${signal.source}/${signal.appPackage}"
+            } else {
+                signal.source
+            }
+            val whenText = DeviceTimeHelper.formatDateTime(context, signal.receivedAtMs)
+            "[$whenText] ($src) ${signal.title}: ${signal.text}".trim().take(400)
+        }
+        writeResponse(s, 200, out)
+    }
+
+    private fun handleProactiveStatus(s: Socket) {
+        ProactiveManager.init(context)
+        val st = ProactiveManager.state.value
+        val today = ProactiveEngine.localDateKey(System.currentTimeMillis())
+        val todayInterrupts = if (st.dailyDate == today) st.dailyInterrupts else 0
+        val pendingApprovals = st.approvals.count { it.status == ProactiveApprovalStatus.PENDING }
+        val decidedApprovals = st.approvals.size - pendingApprovals
+        val m = st.metrics
+        val summary = buildString {
+            appendLine("Proactive Engine (Phase 2)")
+            appendLine("Engine: heartbeat enabled=${SchedulerManager.heartbeat.value.enabled} · notification ingestion=${if (st.notificationIngestionEnabled) "on" else "off"}")
+            appendLine("Today interrupts: $todayInterrupts/${st.maxInterruptsPerDay} · cooldown ${st.cooldownMinutes}m · dedupe TTL ${st.dedupeTtlMinutes}m")
+            appendLine("Signals: ${st.signalInbox.size} in inbox · ingested ${m.signalsIngested} total")
+            appendLine("Digest queue: ${st.digestQueue.size} queued · sent ${m.digestSent}")
+            appendLine("Approvals: $pendingApprovals pending · $decidedApprovals decided · approved ${m.approvalsApproved} · denied ${m.approvalsDenied} · tool runs ${m.toolExecutions}")
+            appendLine("Interrupts shown ${m.shown} · suppressed ${m.suppressed} · no-ops ${m.noOps} · digest queued ${m.digestQueued} · tool proposals ${m.safeToolProposals}")
+            append("Failures: parse ${m.parseFailures} · schema ${m.schemaFailures}")
+            if (m.lastFailureReason.isNotBlank()) append(" · last ${m.lastFailureReason}")
+        }
+        writeResponse(s, 200, summary)
     }
 
     private fun parseQuery(query: String): Map<String, String> {

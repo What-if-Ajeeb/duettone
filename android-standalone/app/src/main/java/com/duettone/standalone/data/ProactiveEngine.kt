@@ -26,15 +26,68 @@ data class ProactiveMetrics(
     val suppressed: Int = 0,
     val noOps: Int = 0,
     val digestQueued: Int = 0,
+    val digestSent: Int = 0,
     val safeToolProposals: Int = 0,
+    val approvalsApproved: Int = 0,
+    val approvalsDenied: Int = 0,
+    val toolExecutions: Int = 0,
+    val signalsIngested: Int = 0,
     val parseFailures: Int = 0,
     val schemaFailures: Int = 0,
     val lastFailureReason: String = "",
 )
 
 @Serializable
+data class ProactiveDigestItem(
+    val id: String,
+    val triggerKey: String,
+    val title: String,
+    val message: String,
+    val reason: String,
+    val dedupeKey: String = "",
+    val createdAtMs: Long,
+)
+
+enum class ProactiveApprovalStatus {
+    PENDING,
+    APPROVED,
+    DENIED,
+    EXPIRED,
+}
+
+@Serializable
+data class ProposedAction(
+    val tool: String,
+    val summary: String,
+)
+
+@Serializable
+data class ProactiveApproval(
+    val id: String,
+    val triggerKey: String,
+    val summary: String,
+    val reason: String,
+    val actions: List<ProposedAction> = emptyList(),
+    val status: ProactiveApprovalStatus = ProactiveApprovalStatus.PENDING,
+    val createdAtMs: Long,
+    val decidedAtMs: Long = 0L,
+    val result: String = "",
+)
+
+@Serializable
+data class ProactiveSignal(
+    val id: String,
+    val source: String, // "notification" | "cli"
+    val appPackage: String = "",
+    val title: String = "",
+    val text: String = "",
+    val dedupeKey: String = "",
+    val receivedAtMs: Long,
+)
+
+@Serializable
 data class ProactiveState(
-    val version: Int = 1,
+    val version: Int = 2,
     val dedupe: Map<String, ProactiveDedupeEntry> = emptyMap(),
     val mutedTriggers: Set<String> = emptySet(),
     val snoozedUntilMs: Map<String, Long> = emptyMap(),
@@ -51,6 +104,11 @@ data class ProactiveState(
     val lastDecision: String = "",
     val lastDecisionAtMs: Long = 0L,
     val lastSuppressedReason: String = "",
+    val digestQueue: List<ProactiveDigestItem> = emptyList(),
+    val lastDigestSentAtMs: Long = 0L,
+    val approvals: List<ProactiveApproval> = emptyList(),
+    val signalInbox: List<ProactiveSignal> = emptyList(),
+    val notificationIngestionEnabled: Boolean = false,
 )
 
 enum class ProactiveAction {
@@ -60,11 +118,6 @@ enum class ProactiveAction {
     EXECUTE_SAFE_TOOL,
 }
 
-data class ProposedAction(
-    val tool: String,
-    val summary: String,
-)
-
 data class ProactiveDecision(
     val action: ProactiveAction,
     val confidence: Double,
@@ -72,6 +125,12 @@ data class ProactiveDecision(
     val message: String,
     val dedupeKey: String,
     val proposedActions: List<ProposedAction> = emptyList(),
+)
+
+data class ApprovalRequestResult(
+    val state: ProactiveState,
+    val approval: ProactiveApproval?,
+    val created: Boolean,
 )
 
 enum class DecisionFailureKind {
@@ -140,12 +199,30 @@ object ProactiveEngine {
     const val MIN_INTERRUPT_CONFIDENCE = 0.6
     const val MAX_PROPOSED_ACTIONS = 5
 
+    const val MAX_DIGEST_ITEMS = 30
+    const val MAX_SIGNAL_INBOX = 20
+    const val MAX_APPROVALS = 20
+    const val MAX_PENDING_APPROVALS = 5
+    const val MAX_SIGNAL_TITLE_CHARS = 120
+    const val MAX_SIGNAL_TEXT_CHARS = 300
+    const val MAX_APPROVAL_RESULT_CHARS = 1200
+    const val SIGNAL_TTL_MS = 24 * 60 * 60_000L
+    const val DIGEST_TTL_MS = 7 * 24 * 60 * 60_000L
+    const val APPROVAL_TTL_MS = 24 * 60 * 60_000L
+
     val SAFE_TOOL_ALLOWLIST: Set<String> = setOf(
         "read_file",
         "list_files",
         "search_files",
         "get_tasks",
         "read_memory",
+    )
+
+    val SAFE_FILE_NAMES: List<String> = listOf(
+        "HEARTBEAT.md",
+        "tasks.json",
+        "USER.md",
+        "MEMORY.md",
     )
 
     private val decisionJson = Json {
@@ -412,17 +489,63 @@ object ProactiveEngine {
         val liveDedupe = state.dedupe.filterValues { it.expiresAtMs > nowMs }
         val liveSnoozes = state.snoozedUntilMs.filterValues { it > nowMs }
         val maxInterrupts = state.maxInterruptsPerDay.coerceIn(1, 24)
-        if (liveDedupe.size == state.dedupe.size &&
+        val liveSignals = state.signalInbox
+            .filter { it.receivedAtMs >= nowMs - SIGNAL_TTL_MS }
+            .takeLast(MAX_SIGNAL_INBOX)
+        val liveDigest = state.digestQueue
+            .filter { it.createdAtMs >= nowMs - DIGEST_TTL_MS }
+            .takeLast(MAX_DIGEST_ITEMS)
+        val liveApprovals = expireApprovalsList(state.approvals, nowMs)
+            .takeLast(MAX_APPROVALS)
+        val version = 2
+        if (state.version == version &&
+            liveDedupe.size == state.dedupe.size &&
             liveSnoozes.size == state.snoozedUntilMs.size &&
+            liveSignals.size == state.signalInbox.size &&
+            liveDigest.size == state.digestQueue.size &&
+            liveApprovals == state.approvals &&
             maxInterrupts == state.maxInterruptsPerDay
         ) {
             return state
         }
         return state.copy(
+            version = version,
             dedupe = liveDedupe,
             snoozedUntilMs = liveSnoozes,
             maxInterruptsPerDay = maxInterrupts,
+            signalInbox = liveSignals,
+            digestQueue = liveDigest,
+            approvals = liveApprovals,
         )
+    }
+
+    private fun expireApprovalsList(
+        approvals: List<ProactiveApproval>,
+        nowMs: Long,
+    ): List<ProactiveApproval> {
+        var changed = false
+        val mapped = approvals.map { approval ->
+            if (approval.status == ProactiveApprovalStatus.PENDING &&
+                approval.createdAtMs > 0L &&
+                approval.createdAtMs <= nowMs - APPROVAL_TTL_MS
+            ) {
+                changed = true
+                approval.copy(
+                    status = ProactiveApprovalStatus.EXPIRED,
+                    decidedAtMs = nowMs,
+                    result = "Expired without decision",
+                )
+            } else {
+                approval
+            }
+        }
+        return if (changed) mapped else approvals
+    }
+
+    fun expirePendingApprovals(state: ProactiveState, nowMs: Long): ProactiveState {
+        val live = expireApprovalsList(state.approvals, nowMs).takeLast(MAX_APPROVALS)
+        if (live == state.approvals) return state
+        return state.copy(approvals = live)
     }
 
     fun applySuppressed(state: ProactiveState, reason: SuppressReason): ProactiveState =
@@ -482,6 +605,294 @@ object ProactiveEngine {
             lastDecision = label,
             lastDecisionAtMs = nowMs,
         )
+    }
+
+    // ── Phase 2: signal inbox, digest queue, approval cards ──────────────────
+
+    private fun sanitizeSignalField(raw: String, maxChars: Int): String {
+        val sb = StringBuilder()
+        var lastWasSpace = false
+        for (ch in raw) {
+            if (ch.isWhitespace() || ch.isISOControl()) {
+                if (!lastWasSpace && sb.isNotEmpty()) {
+                    sb.append(' ')
+                    lastWasSpace = true
+                }
+            } else {
+                sb.append(ch)
+                lastWasSpace = false
+                if (sb.length >= maxChars) break
+            }
+        }
+        return sb.toString().trim().take(maxChars)
+    }
+
+    fun ingestSignal(
+        state: ProactiveState,
+        source: String,
+        appPackage: String = "",
+        title: String = "",
+        text: String = "",
+        dedupeKey: String = "",
+        nowMs: Long,
+    ): ProactiveState {
+        val cleanSource = source.trim().lowercase().let {
+            if (it == "notification" || it == "cli") it else "cli"
+        }
+        val cleanPackage = sanitizeSignalField(appPackage, 120)
+        val cleanTitle = sanitizeSignalField(title, MAX_SIGNAL_TITLE_CHARS)
+        val cleanText = sanitizeSignalField(text, MAX_SIGNAL_TEXT_CHARS)
+        if (cleanTitle.isEmpty() && cleanText.isEmpty()) return state
+        val key = dedupeKey.trim().take(MAX_DEDUPE_KEY_CHARS).ifBlank {
+            stateFingerprint(listOf(cleanSource, cleanPackage, cleanTitle, cleanText))
+        }
+        val pruned = state.signalInbox.filter { it.receivedAtMs >= nowMs - SIGNAL_TTL_MS }
+        if (pruned.any { it.dedupeKey == key }) {
+            return if (pruned.size == state.signalInbox.size) state else state.copy(signalInbox = pruned)
+        }
+        val signal = ProactiveSignal(
+            id = "sig-$nowMs-${state.metrics.signalsIngested + 1}",
+            source = cleanSource,
+            appPackage = cleanPackage,
+            title = cleanTitle,
+            text = cleanText,
+            dedupeKey = key,
+            receivedAtMs = nowMs,
+        )
+        return state.copy(
+            signalInbox = (pruned + signal).takeLast(MAX_SIGNAL_INBOX),
+            metrics = state.metrics.copy(signalsIngested = state.metrics.signalsIngested + 1),
+        )
+    }
+
+    fun clearSignals(state: ProactiveState): ProactiveState =
+        if (state.signalInbox.isEmpty()) state else state.copy(signalInbox = emptyList())
+
+    fun setNotificationIngestionEnabled(state: ProactiveState, enabled: Boolean): ProactiveState =
+        if (state.notificationIngestionEnabled == enabled) state
+        else state.copy(notificationIngestionEnabled = enabled)
+
+    fun hasRecentCliSignal(state: ProactiveState, sinceMs: Long): Boolean =
+        state.signalInbox.any { it.source == "cli" && it.receivedAtMs > sinceMs }
+
+    fun queueDigest(
+        state: ProactiveState,
+        decision: ProactiveDecision,
+        triggerKey: String,
+        nowMs: Long,
+    ): ProactiveState {
+        if (decision.action != ProactiveAction.QUEUE_DIGEST) return state
+        val message = decision.message.trim().ifBlank { decision.reason.trim() }.take(MAX_MESSAGE_CHARS)
+        val reason = decision.reason.trim().take(MAX_REASON_CHARS)
+        val key = decision.dedupeKey.trim().take(MAX_DEDUPE_KEY_CHARS)
+        val pruned = state.digestQueue.filter { it.createdAtMs >= nowMs - DIGEST_TTL_MS }
+        if (key.isNotEmpty() && pruned.any { it.dedupeKey == key }) {
+            return if (pruned.size == state.digestQueue.size) state else state.copy(digestQueue = pruned)
+        }
+        val title = message.lineSequence().firstOrNull()?.trim()?.take(80).orEmpty()
+            .ifBlank { "Proactive update" }
+        val item = ProactiveDigestItem(
+            id = "dig-$nowMs-${state.metrics.digestQueued + 1}",
+            triggerKey = triggerKey,
+            title = title,
+            message = message,
+            reason = reason,
+            dedupeKey = key,
+            createdAtMs = nowMs,
+        )
+        return state.copy(
+            digestQueue = (pruned + item).takeLast(MAX_DIGEST_ITEMS),
+            metrics = state.metrics.copy(digestQueued = state.metrics.digestQueued + 1),
+            lastDecision = "QUEUE_DIGEST",
+            lastDecisionAtMs = nowMs,
+        )
+    }
+
+    fun removeDigestItem(state: ProactiveState, id: String): ProactiveState =
+        if (state.digestQueue.none { it.id == id }) state
+        else state.copy(digestQueue = state.digestQueue.filterNot { it.id == id })
+
+    fun clearDigest(state: ProactiveState): ProactiveState =
+        if (state.digestQueue.isEmpty()) state else state.copy(digestQueue = emptyList())
+
+    fun markDigestSent(state: ProactiveState, nowMs: Long): ProactiveState {
+        if (state.digestQueue.isEmpty()) return state
+        return state.copy(
+            digestQueue = emptyList(),
+            lastDigestSentAtMs = nowMs,
+            metrics = state.metrics.copy(digestSent = state.metrics.digestSent + 1),
+            lastDecision = "DIGEST_SENT",
+            lastDecisionAtMs = nowMs,
+        )
+    }
+
+    fun requestApproval(
+        state: ProactiveState,
+        decision: ProactiveDecision,
+        triggerKey: String,
+        nowMs: Long,
+    ): ApprovalRequestResult {
+        if (decision.action != ProactiveAction.EXECUTE_SAFE_TOOL) {
+            return ApprovalRequestResult(state, null, false)
+        }
+        if (decision.proposedActions.isEmpty()) {
+            return ApprovalRequestResult(state, null, false)
+        }
+        val actions = decision.proposedActions.map {
+            if (it.tool !in SAFE_TOOL_ALLOWLIST) {
+                return ApprovalRequestResult(state, null, false)
+            }
+            ProposedAction(
+                tool = it.tool,
+                summary = sanitizeSignalField(it.summary, 200).ifBlank { it.tool },
+            )
+        }
+        val expired = expireApprovalsList(state.approvals, nowMs)
+        val summary = decision.message.trim()
+            .ifBlank { decision.reason.trim() }
+            .take(MAX_MESSAGE_CHARS)
+            .ifBlank { "Safe tool approval requested" }
+        val reason = decision.reason.trim().take(MAX_REASON_CHARS)
+        val duplicate = expired.lastOrNull {
+            it.status == ProactiveApprovalStatus.PENDING &&
+                it.triggerKey == triggerKey &&
+                it.summary == summary &&
+                it.actions == actions
+        }
+        if (duplicate != null) {
+            val base = if (expired == state.approvals) state else state.copy(approvals = expired)
+            return ApprovalRequestResult(base, duplicate, false)
+        }
+        var working = expired
+        val pending = working.filter { it.status == ProactiveApprovalStatus.PENDING }
+        if (pending.size >= MAX_PENDING_APPROVALS) {
+            val dropCount = pending.size - MAX_PENDING_APPROVALS + 1
+            val dropIds = pending.take(dropCount).map { it.id }.toSet()
+            working = working.map { approval ->
+                if (approval.id in dropIds && approval.status == ProactiveApprovalStatus.PENDING) {
+                    approval.copy(
+                        status = ProactiveApprovalStatus.EXPIRED,
+                        decidedAtMs = nowMs,
+                        result = "Superseded by newer approval",
+                    )
+                } else {
+                    approval
+                }
+            }
+        }
+        val approval = ProactiveApproval(
+            id = "apr-$nowMs-${state.metrics.safeToolProposals + 1}",
+            triggerKey = triggerKey,
+            summary = summary,
+            reason = reason,
+            actions = actions,
+            status = ProactiveApprovalStatus.PENDING,
+            createdAtMs = nowMs,
+        )
+        val nextState = state.copy(
+            approvals = (working + approval).takeLast(MAX_APPROVALS),
+            metrics = state.metrics.copy(safeToolProposals = state.metrics.safeToolProposals + 1),
+            lastDecision = "EXECUTE_SAFE_TOOL(pending_approval)",
+            lastDecisionAtMs = nowMs,
+        )
+        return ApprovalRequestResult(nextState, approval, true)
+    }
+
+    fun approveApproval(
+        state: ProactiveState,
+        approvalId: String,
+        result: String,
+        nowMs: Long,
+        toolExecutions: Int = 1,
+    ): ProactiveState {
+        val idx = state.approvals.indexOfFirst {
+            it.id == approvalId && it.status == ProactiveApprovalStatus.PENDING
+        }
+        if (idx < 0) return state
+        val cleanResult = result.trim().take(MAX_APPROVAL_RESULT_CHARS).ifBlank { "Completed" }
+        val updated = state.approvals.toMutableList()
+        updated[idx] = updated[idx].copy(
+            status = ProactiveApprovalStatus.APPROVED,
+            decidedAtMs = nowMs,
+            result = cleanResult,
+        )
+        return state.copy(
+            approvals = updated.toList(),
+            metrics = state.metrics.copy(
+                approvalsApproved = state.metrics.approvalsApproved + 1,
+                toolExecutions = state.metrics.toolExecutions + toolExecutions.coerceAtLeast(0),
+            ),
+            lastDecision = "APPROVAL_APPROVED",
+            lastDecisionAtMs = nowMs,
+        )
+    }
+
+    fun denyApproval(
+        state: ProactiveState,
+        approvalId: String,
+        nowMs: Long,
+    ): ProactiveState {
+        val idx = state.approvals.indexOfFirst {
+            it.id == approvalId && it.status == ProactiveApprovalStatus.PENDING
+        }
+        if (idx < 0) return state
+        val updated = state.approvals.toMutableList()
+        updated[idx] = updated[idx].copy(
+            status = ProactiveApprovalStatus.DENIED,
+            decidedAtMs = nowMs,
+            result = "Denied by user",
+        )
+        return state.copy(
+            approvals = updated.toList(),
+            metrics = state.metrics.copy(approvalsDenied = state.metrics.approvalsDenied + 1),
+            lastDecision = "APPROVAL_DENIED",
+            lastDecisionAtMs = nowMs,
+        )
+    }
+
+    fun clearDecidedApprovals(state: ProactiveState): ProactiveState {
+        val remaining = state.approvals.filter { it.status == ProactiveApprovalStatus.PENDING }
+        return if (remaining.size == state.approvals.size) state else state.copy(approvals = remaining)
+    }
+
+    fun isSafeTool(tool: String): Boolean = tool in SAFE_TOOL_ALLOWLIST
+
+    fun resolveSafeFileKey(summary: String): String {
+        val lower = summary.lowercase()
+        return SAFE_FILE_NAMES.firstOrNull { lower.contains(it.lowercase()) } ?: "HEARTBEAT.md"
+    }
+
+    fun extractSearchQuery(summary: String): String {
+        var q = summary.trim()
+        val prefixes = listOf(
+            "search files for ",
+            "search files for",
+            "search for ",
+            "search for",
+            "search files ",
+            "search files",
+            "search ",
+            "find files for ",
+            "find files for",
+            "find file ",
+            "find file",
+            "find ",
+            "look for ",
+            "look for",
+        )
+        var changed = true
+        while (changed) {
+            changed = false
+            q = q.trim('"', '\'', '`', ' ')
+            for (prefix in prefixes) {
+                if (q.startsWith(prefix, ignoreCase = true)) {
+                    q = q.substring(prefix.length)
+                    changed = true
+                    break
+                }
+            }
+        }
+        return q.trim('"', '\'', '`').trim().take(120)
     }
 
     fun evaluateInterrupt(
@@ -612,11 +1023,12 @@ object ProactiveEngine {
             Rules:
             - Required fields: action, confidence (0.0-1.0), reason (<=300 chars), message (<=500 chars), dedupe_key (<=80 chars, letters/numbers/._:-), proposed_actions.
             - NO_OP: nothing actionable, uncertain, or no meaningful change. This is the safe default.
-            - QUEUE_DIGEST: useful but non-urgent item; leave message empty or short; Phase 1 queues it only.
+            - QUEUE_DIGEST: useful but non-urgent item; stored in the persistent digest queue for later review without interrupting the user. Put a concise title/message (<=500 chars) and a stable dedupe_key.
             - INTERRUPT: urgent/actionable item needing immediate attention; message must be non-empty, <=500 chars, and confidence must be >= 0.60. Use a stable dedupe_key for the same item.
-            - EXECUTE_SAFE_TOOL: only propose read-only tools from allowlist ${SAFE_TOOL_ALLOWLIST.joinToString(", ")}; proposed_actions must contain {"tool":"...","summary":"..."}; Phase 1 validates only and does not execute tools.
+            - EXECUTE_SAFE_TOOL: only propose read-only tools from allowlist ${SAFE_TOOL_ALLOWLIST.joinToString(", ")}; proposed_actions must contain {"tool":"...","summary":"..."}. This creates an approval card and waits for explicit user approval before any tool runs; never assume a tool has executed.
             - For NO_OP, QUEUE_DIGEST, and INTERRUPT, proposed_actions MUST be an empty array.
             - Only report changes/new items; do not repeat an alert already reported.
+            - Use the bounded context snapshot (which may include recent notification/app signals) as evidence; do not invent events that are not present.
             - Never include secrets, tokens, passwords, or sensitive personal data in any field.
 
             Heartbeat checklist (bounded):

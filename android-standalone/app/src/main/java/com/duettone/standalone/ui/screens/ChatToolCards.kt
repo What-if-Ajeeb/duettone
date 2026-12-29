@@ -295,7 +295,7 @@ internal fun SubagentsStrip(
     }
 }
 
-private fun formatToolDurationCompact(durationMs: Long?): String? {
+internal fun formatToolDurationCompact(durationMs: Long?): String? {
     if (durationMs == null || durationMs <= 0L) return null
     return if (durationMs < 1000L) "${durationMs}ms"
     else String.format("%.1fs", durationMs / 1000.0)

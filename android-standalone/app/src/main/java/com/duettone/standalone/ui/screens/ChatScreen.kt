@@ -291,7 +291,7 @@ fun ChatScreen(
     var cameraDeniedPermanently by remember { mutableStateOf(false) }
     var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var showFileDialog by remember { mutableStateOf(false) }
-    var showContextInfoDialog by remember { mutableStateOf(false) }
+    var summarySheetSteps by remember { mutableStateOf<List<ChatPart>?>(null) }
     var isVoiceListening by remember { mutableStateOf(false) }
     var voiceBaseText by remember { mutableStateOf("") }
     var lastVoiceInjectedText by remember { mutableStateOf<String?>(null) }
@@ -1049,6 +1049,67 @@ fun ChatScreen(
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
+                                        text = "Switch model",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        text = state.resolvedModelLabel,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = {
+                                showChatOptions = false
+                                vm.toggleModelPicker(true)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Switch agent",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        text = "@${state.currentSession?.agent?.ifBlank { "build" } ?: "build"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Build,
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            },
+                            onClick = {
+                                showChatOptions = false
+                                vm.toggleAgentPicker(true)
+                            },
+                        )
+                        HorizontalDivider(color = colors.outline.copy(alpha = 0.6f))
+                        DropdownMenuItem(
+                            text = {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
                                         text = "Memory for this chat",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.onSurface,
@@ -1650,21 +1711,10 @@ fun ChatScreen(
                                             }
                                             is ChatListRow.AssistantHeader -> {
                                                 AssistantMessageHeader(
-                                                    msg = row.msg,
-                                                    showReasoning = state.settings.showReasoning,
-                                                    models = state.models,
-                                                    isDeepInterleaved = row.isDeepInterleaved,
-                                                    allSteps = row.allSteps,
+                                                    steps = row.allSteps,
+                                                    isStreaming = row.msg.isStreaming,
                                                     hasNormalTextReply = row.hasNormalTextReply,
-                                                    expandedGroupKey = activeExpandedGroupKey,
-                                                    onToggleGroup = { gKey ->
-                                                        activeExpandedGroupKey = if (activeExpandedGroupKey == gKey) null else gKey
-                                                        activeExpandedStepItemKey = null
-                                                    },
-                                                    expandedStepItemKey = activeExpandedStepItemKey,
-                                                    onToggleStepItem = { iKey ->
-                                                        activeExpandedStepItemKey = if (activeExpandedStepItemKey == iKey) null else iKey
-                                                    },
+                                                    onOpenSummary = { summarySheetSteps = row.allSteps },
                                                 )
                                             }
                                             is ChatListRow.AssistantSteps -> {
@@ -1732,8 +1782,6 @@ fun ChatScreen(
                                                     msg = row.msg,
                                                     isThisSpeaking = activeSpeakingMsgId == row.msg.id,
                                                     ttsLoading = activeTtsLoading && activeSpeakingMsgId == row.msg.id,
-                                                    contextLimit = state.activeContextLimit,
-                                                    models = state.models,
                                                     onRegenerate = if (
                                                         row.isLastMessage &&
                                                         !state.isCurrentSessionBusy &&
@@ -2365,18 +2413,6 @@ fun ChatScreen(
                     }
                 }
 
-                // Slim Horizontal Agent Mode Chip Strip above Composer (1-tap switch, long-press details modal, auto-hides with keyboard)
-                var inspectedAgent by remember { mutableStateOf<com.duettone.standalone.data.AgentInfo?>(null) }
-                val orderedAgents = remember(state.agents) {
-                    fun agentRank(id: String): Int = when (id.lowercase()) {
-                        "build" -> 0
-                        "plan" -> 1
-                        "proactive" -> 2
-                        "general" -> 3
-                        else -> 4
-                    }
-                    state.agents.sortedBy { agentRank(it.id) }
-                }
                 AnimatedVisibility(
                     visible = groqRecording || groqTranscribing,
                     enter = fadeIn(tween(140)) + expandVertically(tween(160)),
@@ -2591,337 +2627,7 @@ fun ChatScreen(
                     }
                 }
 
-                AnimatedVisibility(
-                    visible = state.connection == ConnectionState.CONNECTED,
-                    enter = fadeIn(tween(150)) + expandVertically(tween(180)),
-                    exit = fadeOut(tween(120)) + shrinkVertically(tween(150)),
-                ) {
-                    val activeAgentId = state.currentSession?.agent ?: "build"
-                    val isSlashActive = inputText.startsWith("/") && !inputText.contains(" ")
-                    val activeMentionMatch = if (isSlashActive) null else SKILL_MENTION_REGEX.find(inputText)
-                    val isMentionActive = activeMentionMatch != null
-                    val quickPillShape = RoundedCornerShape(16.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, top = 4.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            color = if (isSlashActive) colors.primary.copy(alpha = 0.16f) else colors.surfaceVariant,
-                            shape = quickPillShape,
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = if (isSlashActive) 1.2.dp else 1.dp,
-                                color = if (isSlashActive) colors.primary else colors.outline.copy(alpha = 0.7f),
-                            ),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clickable {
-                                        if (isSlashActive) {
-                                            textFieldState.setTextAndPlaceCursorAtEnd("")
-                                        } else {
-                                            textFieldState.setTextAndPlaceCursorAtEnd("/")
-                                            composerFocusRequester.requestFocus()
-                                            keyboardController?.show()
-                                        }
-                                    }
-                                    .padding(horizontal = 11.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "/",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSlashActive) colors.primary else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Surface(
-                            color = if (isMentionActive) colors.primary.copy(alpha = 0.16f) else colors.surfaceVariant,
-                            shape = quickPillShape,
-                            border = androidx.compose.foundation.BorderStroke(
-                                width = if (isMentionActive) 1.2.dp else 1.dp,
-                                color = if (isMentionActive) colors.primary else colors.outline.copy(alpha = 0.7f),
-                            ),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clickable {
-                                        val mentionMatch = activeMentionMatch
-                                        if (mentionMatch != null) {
-                                            textFieldState.setTextAndPlaceCursorAtEnd(
-                                                inputText.substring(0, mentionMatch.range.first),
-                                            )
-                                        } else {
-                                            val nextText = when {
-                                                isSlashActive -> "@"
-                                                inputText.isEmpty() || inputText.last().isWhitespace() -> "$inputText@"
-                                                else -> "$inputText @"
-                                            }
-                                            textFieldState.setTextAndPlaceCursorAtEnd(nextText)
-                                            composerFocusRequester.requestFocus()
-                                            keyboardController?.show()
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "@",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isMentionActive) colors.primary else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                        if (orderedAgents.isNotEmpty() || state.isLoadingAgents) {
-                            Spacer(Modifier.width(7.dp))
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(16.dp)
-                                    .background(colors.outline.copy(alpha = 0.45f)),
-                            )
-                            Spacer(Modifier.width(7.dp))
-                            if (orderedAgents.isEmpty()) {
-                                Surface(
-                                    color = colors.surfaceVariant,
-                                    shape = quickPillShape,
-                                    border = androidx.compose.foundation.BorderStroke(
-                                        width = 1.dp,
-                                        color = colors.outline.copy(alpha = 0.6f),
-                                    ),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(12.dp),
-                                            strokeWidth = 1.8.dp,
-                                            color = colors.primary,
-                                        )
-                                        Text(
-                                            text = "Loading agents...",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                            } else {
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(end = 16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                orderedAgents.forEach { agent ->
-                                    val isSelected = agent.id == activeAgentId
-                                    val agentColor = agentAccentColor(agent.id)
-                                    val agentPillShape = RoundedCornerShape(16.dp)
-                                    val agentHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-                                    Surface(
-                                        color = if (isSelected) agentColor.copy(alpha = 0.16f) else colors.surfaceVariant,
-                                        shape = agentPillShape,
-                                        border = androidx.compose.foundation.BorderStroke(
-                                            width = if (isSelected) 1.2.dp else 1.dp,
-                                            color = if (isSelected) agentColor else colors.outline.copy(alpha = 0.7f),
-                                        ),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        if (!isSelected) vm.selectAgent(agent)
-                                                    },
-                                                    onLongClick = {
-                                                        agentHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                        inspectedAgent = agent
-                                                    },
-                                                )
-                                                .padding(horizontal = 11.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(6.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (isSelected) agentColor else agentColor.copy(alpha = 0.65f))
-                                            )
-                                            Text(
-                                                text = "@${agent.name.ifBlank { agent.id }}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                                color = if (isSelected) agentColor else colors.onSurfaceVariant,
-                                                maxLines = 1,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            }
-                        }
-                    }
-                }
-
-                inspectedAgent?.let { agent ->
-                    val isCurrent = agent.id == (state.currentSession?.agent ?: "build")
-                    androidx.compose.ui.window.Dialog(
-                        onDismissRequest = { inspectedAgent = null },
-                        properties = androidx.compose.ui.window.DialogProperties(
-                            usePlatformDefaultWidth = false,
-                            decorFitsSystemWindows = false,
-                        ),
-                    ) {
-                        ConfigureEdgeToEdgeDialogWindow()
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clickable(
-                                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = { inspectedAgent = null },
-                                )
-                                .statusBarsPadding()
-                                .navigationBarsPadding()
-                                .imePadding()
-                                .padding(horizontal = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Surface(
-                                color = colors.surface,
-                                shape = RoundedCornerShape(24.dp),
-                                shadowElevation = 12.dp,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .border(1.dp, colors.outline, RoundedCornerShape(24.dp))
-                                    .clickable(
-                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {},
-                                    ),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(20.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Text(
-                                                text = "@${agent.name.ifBlank { agent.id }}",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = colors.primary,
-                                            )
-                                            Surface(
-                                                color = colors.secondaryContainer,
-                                                shape = RoundedCornerShape(8.dp),
-                                            ) {
-                                                Text(
-                                                    text = agent.mode.ifBlank { "primary" },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = colors.onSurfaceVariant,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                                )
-                                            }
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(30.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.secondaryContainer)
-                                                .clickable { inspectedAgent = null },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Icon(Icons.Rounded.Close, "Close", tint = colors.onSurfaceVariant, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-
-                                    Text(
-                                        text = agent.description?.takeIf { it.isNotBlank() }
-                                            ?: "OpenCode agent mode (${agent.id}).",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurface,
-                                    )
-
-                                    agent.model?.let { mRef ->
-                                        val modelName = state.models.find { it.id == mRef.id }?.name?.ifBlank { mRef.id } ?: mRef.id
-                                        Surface(
-                                            color = colors.surfaceVariant,
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                            ) {
-                                                Text(
-                                                    text = "Default Model",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = colors.onSurfaceVariant,
-                                                )
-                                                Text(
-                                                    text = modelName,
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = colors.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        if (isCurrent) {
-                                            Text(
-                                                text = "Currently active",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = colors.primary,
-                                                fontWeight = FontWeight.SemiBold,
-                                            )
-                                        } else {
-                                            Button(
-                                                onClick = {
-                                                    vm.selectAgent(agent)
-                                                    inspectedAgent = null
-                                                },
-                                                shape = RoundedCornerShape(14.dp),
-                                            ) {
-                                                Text("Switch to @${agent.name.ifBlank { agent.id }}")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Claude-Style Unified 2-Row Rounded Composer Card (with inline Image Paste + File Previews!)
+                // Clean single-row composer pill (attach | input | voice | send/stop)
                 val composerBorderColor by animateColorAsState(
                     targetValue = if (isComposerFocused) colors.primary.copy(alpha = 0.55f) else colors.outline,
                     animationSpec = tween(160),
@@ -2929,7 +2635,7 @@ fun ChatScreen(
                 )
                 Surface(
                     color = colors.surfaceVariant,
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(26.dp),
                     shadowElevation = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2939,13 +2645,13 @@ fun ChatScreen(
                             top = 6.dp,
                             bottom = 8.dp,
                         )
-                        .border(1.dp, composerBorderColor, RoundedCornerShape(28.dp)),
+                        .border(1.dp, composerBorderColor, RoundedCornerShape(26.dp)),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         AnimatedVisibility(
                             visible = state.pendingAttachments.isNotEmpty(),
@@ -2956,7 +2662,7 @@ fun ChatScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .horizontalScroll(rememberScrollState())
-                                    .padding(top = 2.dp, bottom = 2.dp),
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -2969,46 +2675,14 @@ fun ChatScreen(
                             }
                         }
 
-                        BasicTextField(
-                            state = textFieldState,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = colors.onSurface,
-                                fontFamily = FontFamily.Default,
-                            ),
-                            cursorBrush = SolidColor(colors.primary),
-                            keyboardOptions = KeyboardOptions(
-                                capitalization = KeyboardCapitalization.Sentences,
-                                autoCorrectEnabled = true,
-                            ),
-                            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 24.dp)
-                                .focusRequester(composerFocusRequester)
-                                .onFocusChanged { isComposerFocused = it.isFocused }
-                                .contentReceiver(receiveContentListener),
-                            decorator = { inner ->
-                                Box(modifier = Modifier.fillMaxWidth()) {
-                                    if (inputText.isEmpty()) {
-                                        Text(
-                                            text = if (isVoiceListening) "Listening..." else "Ask anything, type / or @...",
-                                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Default),
-                                            color = if (isVoiceListening) colors.primary else colors.onSurfaceVariant,
-                                        )
-                                    }
-                                    inner()
-                                }
-                            },
-                        )
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Box {
                                 Surface(
-                                    color = colors.secondaryContainer,
+                                    color = Color.Transparent,
                                     shape = CircleShape,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
@@ -3017,7 +2691,7 @@ fun ChatScreen(
                                         .clickable { showAttachMenu = true },
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = colors.onSurface, modifier = Modifier.size(21.dp))
+                                        Icon(Icons.Rounded.Add, contentDescription = "Attach", tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
                                     }
                                 }
                                 DropdownMenu(
@@ -3079,41 +2753,38 @@ fun ChatScreen(
                                 }
                             }
 
-                            if (state.connection == ConnectionState.CONNECTED) {
-                                val modelLabel = state.resolvedModelLabel
-
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    val modelPillText = if (state.activeModelVariants.isNotEmpty() && state.activeVariantLabel != "Default") {
-                                        "$modelLabel · ${state.activeVariantLabel}"
-                                    } else {
-                                        modelLabel
+                            BasicTextField(
+                                state = textFieldState,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    color = colors.onSurface,
+                                    fontFamily = FontFamily.Default,
+                                ),
+                                cursorBrush = SolidColor(colors.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Sentences,
+                                    autoCorrectEnabled = true,
+                                ),
+                                lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 5),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 22.dp)
+                                    .padding(vertical = 8.dp)
+                                    .focusRequester(composerFocusRequester)
+                                    .onFocusChanged { isComposerFocused = it.isFocused }
+                                    .contentReceiver(receiveContentListener),
+                                decorator = { inner ->
+                                    Box(modifier = Modifier.fillMaxWidth()) {
+                                        if (inputText.isEmpty()) {
+                                            Text(
+                                                text = if (isVoiceListening) "Listening..." else "Message",
+                                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Default),
+                                                color = if (isVoiceListening) colors.primary else colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        inner()
                                     }
-                                    Surface(
-                                        color = colors.secondaryContainer,
-                                        shape = RoundedCornerShape(20.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .clickable { vm.toggleModelPicker(true) },
-                                    ) {
-                                        Text(
-                                            text = modelPillText,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = colors.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                        )
-                                    }
-                                }
-                            } else {
-                                Spacer(Modifier.weight(1f))
-                            }
+                                },
+                            )
 
                             // WhatsApp-style Voice Input button: Hold to record, slide left to cancel, slide up to lock (max 2:00)
                             val activeMic = isVoiceListening || groqRecording
@@ -3334,75 +3005,29 @@ fun ChatScreen(
                                 }
                             }
                         }
-
-                        // Compact Session Context & Percentage strip right below the Model row
-                        val latestContextMsg = remember(state.messages) {
-                            state.messages.lastOrNull { it.type == "assistant" && it.totalTokens > 0 }
-                        }
-                        val usedContextTokens = latestContextMsg?.totalTokens ?: 0
-                        val contextLimit = state.activeContextLimit.coerceAtLeast(1)
-                        val contextPctFloat = if (usedContextTokens > 0) {
-                            (usedContextTokens.toFloat() / contextLimit.toFloat()).coerceIn(0f, 1f)
-                        } else 0f
-                        val contextPctInt = (contextPctFloat * 100f).toInt()
-                        val animatedContextFraction by animateFloatAsState(
-                            targetValue = contextPctFloat.coerceAtLeast(0.02f),
-                            animationSpec = tween(250),
-                            label = "composerContextBar",
-                        )
-                        val contextBarColor = when {
-                            contextPctInt >= 85 -> CoralError
-                            contextPctInt >= 70 -> AmberWarn
-                            else -> colors.primary
-                        }
-                        AnimatedVisibility(
-                            visible = state.connection == ConnectionState.CONNECTED && usedContextTokens > 0,
-                            enter = fadeIn(tween(150)) + expandVertically(tween(180)),
-                            exit = fadeOut(tween(120)) + shrinkVertically(tween(150)),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { showContextInfoDialog = true }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = "Context",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onSurfaceVariant.copy(alpha = 0.78f),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(3.5.dp)
-                                        .clip(RoundedCornerShape(99.dp))
-                                        .background(colors.outline.copy(alpha = 0.28f)),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(animatedContextFraction)
-                                            .height(3.5.dp)
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(contextBarColor),
-                                    )
-                                }
-                                Text(
-                                    text = "${formatTokenCount(usedContextTokens)} / ${formatTokenCount(contextLimit)} · $contextPctInt%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (contextPctInt >= 70) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (contextPctInt >= 70) contextBarColor else colors.onSurfaceVariant,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
                     }
                 }
                 }
             }
         }
+    }
+
+    summarySheetSteps?.let { steps ->
+        SummaryBottomSheet(
+            steps = steps,
+            onDismiss = { summarySheetSteps = null },
+            onOpenSubagentSession = { subId ->
+                summarySheetSteps = null
+                if (!curSessionIdForNav.isNullOrBlank()) {
+                    vm.saveSessionScrollPosition(
+                        curSessionIdForNav,
+                        listState.firstVisibleItemIndex,
+                        listState.firstVisibleItemScrollOffset,
+                    )
+                }
+                vm.openSessionById(subId)
+            },
+        )
     }
 
     if (state.showChatFilesModal) {
@@ -3458,104 +3083,6 @@ fun ChatScreen(
                 }
             }
         }
-    }
-
-    if (showContextInfoDialog) {
-        val latestContextMsg = state.messages.lastOrNull { it.type == "assistant" && it.totalTokens > 0 }
-        val usedTokens = latestContextMsg?.totalTokens ?: 0
-        val ctxLimit = state.activeContextLimit.coerceAtLeast(1)
-        val pctFloat = if (usedTokens > 0) (usedTokens.toFloat() / ctxLimit.toFloat()).coerceIn(0f, 1f) else 0f
-        val pctInt = (pctFloat * 100f).toInt()
-        val remainingTokens = (ctxLimit - usedTokens).coerceAtLeast(0)
-        val barColor = when {
-            pctInt >= 85 -> CoralError
-            pctInt >= 70 -> AmberWarn
-            else -> colors.primary
-        }
-        val canCompact = state.currentSession != null && !state.isCurrentSessionBusy
-        AlertDialog(
-            modifier = Modifier.border(1.dp, colors.outline, RoundedCornerShape(22.dp)),
-            onDismissRequest = { showContextInfoDialog = false },
-            containerColor = colors.surfaceVariant,
-            shape = RoundedCornerShape(22.dp),
-            title = {
-                Text(
-                    text = "Session Context",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    InfoMetricRow("Model", state.resolvedModelLabel)
-                    InfoMetricRow("Used", "${formatTokenCount(usedTokens)} tokens")
-                    InfoMetricRow("Limit", "${formatTokenCount(ctxLimit)} tokens")
-                    InfoMetricRow("Remaining", "${formatTokenCount(remainingTokens)} tokens")
-                    Spacer(Modifier.height(2.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Usage", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                            Text(
-                                text = "$pctInt%",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = barColor,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(colors.background),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(pctFloat.coerceAtLeast(0.02f))
-                                    .height(6.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(barColor),
-                            )
-                        }
-                    }
-                    if (pctInt >= 70) {
-                        Text(
-                            text = "Context is getting full. Compacting summarizes earlier turns to free up space.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = barColor,
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                if (canCompact) {
-                    Button(
-                        onClick = {
-                            showContextInfoDialog = false
-                            vm.submitInput("/compact")
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primary,
-                            contentColor = colors.onPrimary,
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                    ) {
-                        Text("Compact")
-                    }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showContextInfoDialog = false }) {
-                    Text("Close")
-                }
-            },
-        )
     }
 
     // Smart First-Launch Onboarding Wizard (Local Termux vs Remote Server)
@@ -4487,7 +4014,7 @@ private fun buildTurnSegments(parts: List<ChatPart>, showReasoning: Boolean): Li
     return segments
 }
 
-private fun extractReasoningHeadline(raw: String): String? {
+internal fun extractReasoningHeadline(raw: String): String? {
     val line = raw.lineSequence()
         .map { it.trim() }
         .map { it.removePrefix("#").removePrefix("#").removePrefix("#").trim() }
@@ -4937,18 +4464,13 @@ private fun MessageItem(
                     }
                 }
                 Box {
-                    val userBubbleShape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
+                    val userBubbleShape = RoundedCornerShape(20.dp)
                     val bubbleHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                     val bubbleInteraction = remember { MutableInteractionSource() }
                     val bubblePressed by bubbleInteraction.collectIsPressedAsState()
-                    val darkBubble = colors.background.luminance() < 0.5f
-                    val bubbleRestColor = if (darkBubble) colors.primaryContainer else colors.primary
-                    val bubblePressedColor = if (darkBubble) {
-                        colors.primaryContainer.copy(alpha = 0.80f)
-                    } else {
-                        colors.primary.copy(alpha = 0.88f)
-                    }
-                    val bubbleTextColor = if (darkBubble) colors.onPrimaryContainer else colors.onPrimary
+                    val bubbleRestColor = colors.primaryContainer
+                    val bubblePressedColor = colors.secondaryContainer
+                    val bubbleTextColor = colors.onPrimaryContainer
                     val bubbleColor by animateColorAsState(
                         targetValue = if (bubblePressed) bubblePressedColor else bubbleRestColor,
                         animationSpec = tween(90),
@@ -4982,7 +4504,7 @@ private fun MessageItem(
                                         showContextMenu = true
                                     },
                                 )
-                                .padding(horizontal = 16.dp, vertical = 11.dp),
+                                .padding(horizontal = 15.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
@@ -5684,40 +5206,28 @@ private fun buildChatListRows(
             } else {
                 val built = ArrayList<ChatListRow>(8)
                 val segments = buildTurnSegments(msg.parts, showReasoning)
-                // Unified segment layout: AssistantHeader is ALWAYS fixed-height and steps always
-                // render as AssistantSteps rows, eliminating mid-turn layout flips and key swaps
-                // whenever tools or shell commands run during a reply.
-                val isDeepInterleaved = true
                 val allSteps = msg.parts.filter { part ->
                     (part is ChatPart.Reasoning && showReasoning && part.text.isNotBlank()) ||
                         part is ChatPart.ToolCall
                 }
-
-                built.add(
-                    ChatListRow.AssistantHeader(
-                        key = "asst_hdr_$stableId",
-                        topSpacingDp = CHAT_LIST_ITEM_SPACING,
-                        msg = msg,
-                        isDeepInterleaved = isDeepInterleaved,
-                        allSteps = allSteps,
-                        hasNormalTextReply = textParts.isNotEmpty(),
+                var hasBodyRow = false
+                if (allSteps.isNotEmpty()) {
+                    built.add(
+                        ChatListRow.AssistantHeader(
+                            key = "asst_hdr_$stableId",
+                            topSpacingDp = CHAT_LIST_ITEM_SPACING,
+                            msg = msg,
+                            isDeepInterleaved = true,
+                            allSteps = allSteps,
+                            hasNormalTextReply = textParts.isNotEmpty(),
+                        )
                     )
-                )
+                    hasBodyRow = true
+                }
 
                 segments.forEachIndexed { segIdx, seg ->
-                    val segTop = if (segIdx == 0) 6.dp else 10.dp
                     when (seg) {
-                        is TurnSegment.Steps -> {
-                            built.add(
-                                ChatListRow.AssistantSteps(
-                                    key = "asst_step_${stableId}_$segIdx",
-                                    topSpacingDp = segTop,
-                                    segKey = "${stableId}_seg_$segIdx",
-                                    steps = seg.steps,
-                                    isTurnStreaming = msg.isStreaming && segIdx == segments.lastIndex,
-                                )
-                            )
-                        }
+                        is TurnSegment.Steps -> Unit
                         is TurnSegment.Text -> {
                             val blocks = com.duettone.standalone.ui.components.parseMarkdownBlocksCached(
                                 seg.text,
@@ -5727,11 +5237,12 @@ private fun buildChatListRows(
                                 built.add(
                                     ChatListRow.AssistantMdGroup(
                                         key = "asst_grp_${stableId}_${segIdx}_$gIdx",
-                                        topSpacingDp = if (gIdx == 0) segTop else 10.dp,
+                                        topSpacingDp = if (!hasBodyRow) CHAT_LIST_ITEM_SPACING else 10.dp,
                                         blocks = grp,
                                         isStreaming = msg.isStreaming,
                                     )
                                 )
+                                hasBodyRow = true
                             }
                         }
                     }
@@ -5742,14 +5253,17 @@ private fun buildChatListRows(
                 built
             }
 
-            if (msgIdx == 0 && bodyRows.isNotEmpty()) {
+            if (msgIdx == 0 && bodyRows.isNotEmpty() && bodyRows[0].topSpacingDp != 0.dp) {
                 val first = bodyRows[0]
-                if (first is ChatListRow.AssistantHeader && first.topSpacingDp != 0.dp) {
-                    out.add(first.copy(topSpacingDp = 0.dp))
-                    for (i in 1 until bodyRows.size) out.add(bodyRows[i])
-                } else {
-                    out.addAll(bodyRows)
+                val adjusted = when (first) {
+                    is ChatListRow.FullMessage -> first.copy(topSpacingDp = 0.dp)
+                    is ChatListRow.AssistantHeader -> first.copy(topSpacingDp = 0.dp)
+                    is ChatListRow.AssistantSteps -> first.copy(topSpacingDp = 0.dp)
+                    is ChatListRow.AssistantMdGroup -> first.copy(topSpacingDp = 0.dp)
+                    is ChatListRow.AssistantFooter -> first.copy(topSpacingDp = 0.dp)
                 }
+                out.add(adjusted)
+                for (i in 1 until bodyRows.size) out.add(bodyRows[i])
             } else {
                 out.addAll(bodyRows)
             }
@@ -5795,217 +5309,104 @@ private fun buildChatListRows(
 
 @Composable
 private fun AssistantMessageHeader(
-    msg: ChatMessage,
-    showReasoning: Boolean,
-    models: List<com.duettone.standalone.data.ModelInfo>,
-    isDeepInterleaved: Boolean,
-    allSteps: List<ChatPart>,
+    steps: List<ChatPart>,
+    isStreaming: Boolean,
     hasNormalTextReply: Boolean,
-    expandedGroupKey: String?,
-    onToggleGroup: (String) -> Unit,
-    expandedStepItemKey: String?,
-    onToggleStepItem: (String) -> Unit,
+    onOpenSummary: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val matchedModel = remember(msg.modelId, models) {
-        val mid = msg.modelId ?: return@remember null
-        models.find { it.id == mid || it.modelID == mid }
+    val tools = remember(steps) { steps.filterIsInstance<ChatPart.ToolCall>() }
+    val hasError = remember(tools) { tools.any { it.status == "error" } }
+    val runningTool = remember(tools) {
+        tools.lastOrNull { it.status == "running" || it.status == "streaming" }
     }
-    val displayModelName = matchedModel?.name?.ifBlank { msg.modelId } ?: msg.modelId
-    val hasHeaderSteps = allSteps.isNotEmpty() && !isDeepInterleaved
-    val failedTools = remember(allSteps) {
-        allSteps.filterIsInstance<ChatPart.ToolCall>().filter { it.status == "error" }
-    }
-    val failedToolLabel = remember(failedTools) {
-        if (failedTools.isEmpty()) null
-        else {
-            val last = failedTools.last()
-            if (failedTools.size == 1) "${last.name} failed"
-            else "${last.name} failed (+${failedTools.size - 1})"
-        }
-    }
-    val stepsHasError = failedTools.isNotEmpty()
-    val stepsHasRunningTool = allSteps.filterIsInstance<ChatPart.ToolCall>().any { it.status == "running" || it.status == "streaming" }
-    val headerGroupKey = "${msg.id}_header"
-    val headerStepsExpanded = expandedGroupKey == headerGroupKey
-    val headerChevDeg by animateFloatAsState(
-        targetValue = if (headerStepsExpanded) 90f else 0f,
-        animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        label = "header_steps_chev_flat",
-    )
-    val liveActivityLabel = remember(allSteps, msg.isStreaming, hasNormalTextReply) {
-        val toolCalls = allSteps.filterIsInstance<ChatPart.ToolCall>()
-        val runningTool = toolCalls.lastOrNull { it.status == "running" || it.status == "streaming" }
+    val isLive = runningTool != null || (isStreaming && !hasNormalTextReply)
+    val summaryTitle = remember(steps, runningTool) { summarizeStepGroup(steps).first }
+    val title = remember(steps, tools, runningTool, isStreaming, hasNormalTextReply, summaryTitle) {
         when {
-            runningTool != null -> {
-                val preview = extractToolPreview(runningTool.name, runningTool.inputSummary)
-                if (!preview.isNullOrBlank()) "${runningTool.name} · $preview" else runningTool.name
+            runningTool != null -> toolSummaryTitle(runningTool)
+            isStreaming && !hasNormalTextReply -> "Thinking…"
+            tools.isNotEmpty() -> {
+                if (steps.any { it is ChatPart.Reasoning } && summaryTitle.isNotBlank()) {
+                    summaryTitle
+                } else {
+                    toolSummaryTitle(tools.last())
+                }
             }
-            msg.isStreaming && !hasNormalTextReply -> "Thinking"
-            else -> null
+            else -> summaryTitle.ifBlank { "View steps" }
         }
     }
-    val stepsCountLabel = remember(allSteps) {
-        if (allSteps.isEmpty()) null
-        else {
-            val thoughtCount = allSteps.count { it is ChatPart.Reasoning }
-            val toolCalls = allSteps.filterIsInstance<ChatPart.ToolCall>()
-            buildList {
-                if (thoughtCount > 0) add("$thoughtCount thought${if (thoughtCount == 1) "" else "s"}")
-                if (toolCalls.isNotEmpty()) add("${toolCalls.size} tool${if (toolCalls.size == 1) "" else "s"}")
-            }.joinToString(", ").ifBlank { "Steps" }
-        }
-    }
-    val isWorking = msg.isStreaming || stepsHasRunningTool
-    val hasActiveInlineStep = isDeepInterleaved && stepsHasRunningTool
-    // When inline steps already exist below the header, keep the header text calm instead of
-    // flashing "(Thinking)" on/off in the brief gap between consecutive tools, while still
-    // showing the subtle wave indicator if the model is thinking between steps.
-    val showHeaderWave = isWorking && !hasActiveInlineStep
-    val rightStatusText = remember(liveActivityLabel, failedToolLabel, stepsCountLabel, isDeepInterleaved, hasActiveInlineStep, allSteps.isEmpty()) {
-        when {
-            !hasActiveInlineStep && (!isDeepInterleaved || allSteps.isEmpty()) && liveActivityLabel != null -> "($liveActivityLabel)"
-            !isDeepInterleaved && failedToolLabel != null -> "· $failedToolLabel"
-            !isDeepInterleaved && stepsCountLabel != null -> "· $stepsCountLabel"
-            else -> null
-        }
+    val useTerminalIcon = remember(steps, tools) {
+        tools.isNotEmpty() && steps.none { it is ChatPart.Reasoning }
     }
 
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenSummary)
+            .padding(horizontal = 2.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .then(
-                    if (hasHeaderSteps) {
-                        Modifier.clickable { onToggleGroup(headerGroupKey) }
-                    } else Modifier
-                )
-                .padding(vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Box(
+            modifier = Modifier.size(18.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(agentAccentColor(msg.agent))
-            )
-            Text(
-                text = msg.agent ?: "opencode",
-                style = MaterialTheme.typography.labelSmall,
-                color = agentAccentColor(msg.agent),
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-            displayModelName?.let {
-                Text(
-                    text = "· $it",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
-            androidx.compose.animation.AnimatedContent(
-                targetState = rightStatusText,
-                transitionSpec = {
-                    fadeIn(tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(120, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                },
-                label = "header_activity_anim_flat",
-            ) { statusTxt ->
-                if (statusTxt != null) {
-                    Text(
-                        text = statusTxt,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = when {
-                            stepsHasError -> CoralError
-                            statusTxt.startsWith("(") -> colors.primary
-                            else -> colors.onSurfaceVariant.copy(alpha = 0.9f)
-                        },
-                        fontWeight = if (statusTxt.startsWith("(")) FontWeight.Medium else FontWeight.Normal,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = 165.dp),
+            when {
+                isLive -> {
+                    ClaudeWaveDots(
+                        color = colors.primary,
+                        dotSize = 4.dp,
+                        spacing = 2.5.dp,
+                        travelDistance = 2.5.dp,
+                    )
+                }
+                hasError -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Error,
+                        contentDescription = null,
+                        tint = CoralError,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                useTerminalIcon -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Terminal,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                else -> {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = colors.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
-            if (showHeaderWave) {
-                Spacer(Modifier.width(3.dp))
-                ClaudeWaveDots(
-                    color = colors.primary,
-                    dotSize = 4.dp,
-                    spacing = 2.5.dp,
-                    travelDistance = 2.5.dp,
-                )
-            }
-            if (hasHeaderSteps) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = if (headerStepsExpanded) "Hide steps" else "Show steps",
-                    tint = colors.onSurfaceVariant.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .size(16.dp)
-                        .rotate(headerChevDeg),
-                )
-            }
         }
-
-        if (hasHeaderSteps) {
-            AnimatedVisibility(
-                visible = headerStepsExpanded,
-                enter = fadeIn(tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                    expandVertically(
-                        expandFrom = Alignment.Top,
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                        ),
-                    ),
-                exit = fadeOut(tween(140, easing = androidx.compose.animation.core.FastOutSlowInEasing)) +
-                    shrinkVertically(
-                        shrinkTowards = Alignment.Top,
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
-                        ),
-                    ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceVariant.copy(alpha = 0.52f))
-                        .border(1.dp, colors.outline.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    allSteps.forEachIndexed { idx, step ->
-                        val itemKey = "${headerGroupKey}_item_$idx"
-                        when (step) {
-                            is ChatPart.Reasoning -> InlineReasoningContent(
-                                text = step.text,
-                                expanded = expandedStepItemKey == itemKey,
-                                onToggle = { onToggleStepItem(itemKey) },
-                            )
-                            is ChatPart.ToolCall -> ToolCallCard(
-                                tool = step,
-                                expanded = expandedStepItemKey == itemKey,
-                                onToggle = { onToggleStepItem(itemKey) },
-                            )
-                            else -> Unit
-                        }
-                    }
-                }
-            }
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isLive) FontWeight.Medium else FontWeight.Normal,
+            color = when {
+                hasError -> CoralError
+                isLive -> colors.primary
+                else -> colors.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = "Open summary",
+            tint = colors.onSurfaceVariant.copy(alpha = 0.8f),
+            modifier = Modifier.size(18.dp),
+        )
     }
 }
 
@@ -6014,182 +5415,124 @@ private fun AssistantMessageFooter(
     msg: ChatMessage,
     isThisSpeaking: Boolean = false,
     ttsLoading: Boolean = false,
-    contextLimit: Int,
-    models: List<com.duettone.standalone.data.ModelInfo>,
-    onRegenerate: (() -> Unit)?,
+    onRegenerate: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    var showTurnInfo by remember(msg.id) { mutableStateOf(false) }
-    val matchedModel = remember(msg.modelId, models) {
-        val mid = msg.modelId ?: return@remember null
-        models.find { it.id == mid || it.modelID == mid }
-    }
-    val displayModelName = matchedModel?.name?.ifBlank { msg.modelId } ?: msg.modelId
-    val effectiveContextLimit = matchedModel?.contextLimit?.takeIf { it > 0 } ?: contextLimit
     val speakableText = remember(msg.parts) {
         msg.parts.filterIsInstance<ChatPart.Text>().filter { it.text.isNotBlank() }
             .joinToString("\n\n") { it.text }.trim()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-    ) {
-        if (!msg.warningText.isNullOrBlank()) {
-            InlineWarningBanner(msg.warningText)
-            Spacer(Modifier.height(6.dp))
-        }
-        if (!msg.errorText.isNullOrBlank()) {
-            InlineErrorBanner(msg.errorText)
-            Spacer(Modifier.height(6.dp))
-        }
-        if (!msg.isStreaming && (speakableText.isNotBlank() || msg.totalTokens > 0 || msg.durationSec != null || msg.parts.any { it !is ChatPart.Text })) {
-            val ctx = LocalContext.current
-            val footerClipboard = LocalClipboardManager.current
-            val footerHaptic = LocalHapticFeedback.current
-            var copiedReply by remember(msg.id) { mutableStateOf(false) }
-            LaunchedEffect(copiedReply) {
-                if (copiedReply) {
-                    delay(1500)
-                    copiedReply = false
-                }
-            }
+    if (!msg.warningText.isNullOrBlank()) {
+        InlineWarningBanner(msg.warningText)
+        Spacer(Modifier.height(6.dp))
+    }
+    if (!msg.errorText.isNullOrBlank()) {
+        InlineErrorBanner(msg.errorText)
+        Spacer(Modifier.height(6.dp))
+    }
+    if (msg.isStreaming) return
+    if (speakableText.isBlank() && onRegenerate == null) return
 
-            val statsText = remember(msg) {
-                buildList {
-                    msg.durationSec?.let { add(String.format("%.1fs", it)) }
-                    msg.tokensPerSec?.let { add(String.format("%.1f tok/s", it)) }
-                }.joinToString(" · ")
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (statsText.isNotBlank()) {
-                    Text(
-                        text = statsText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant.copy(alpha = 0.85f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(end = 4.dp),
-                    )
-                }
-                if (speakableText.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                footerClipboard.setText(AnnotatedString(speakableText))
-                                footerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                copiedReply = true
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (copiedReply) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
-                            contentDescription = if (copiedReply) "Copied" else "Copy reply",
-                            tint = if (copiedReply) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.82f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-                if (onRegenerate != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                footerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onRegenerate()
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Regenerate reply",
-                            tint = colors.onSurfaceVariant.copy(alpha = 0.82f),
-                            modifier = Modifier.size(17.dp),
-                        )
-                    }
-                }
-                if (msg.totalTokens > 0 || msg.durationSec != null || msg.parts.any { it !is ChatPart.Text }) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable { showTurnInfo = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = "Turn & context details",
-                            tint = colors.onSurfaceVariant.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-                if (speakableText.isNotBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                com.duettone.standalone.data.EdgeTtsManager.toggleSpeakMessage(
-                                    ctx,
-                                    msg.id,
-                                    speakableText,
-                                )
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        when {
-                            isThisSpeaking && ttsLoading -> {
-                                ClaudeWaveDots(
-                                    color = colors.primary,
-                                    dotSize = 3.5.dp,
-                                    spacing = 2.dp,
-                                    travelDistance = 2.dp,
-                                )
-                            }
-                            isThisSpeaking -> {
-                                Icon(
-                                    imageVector = Icons.Rounded.StopCircle,
-                                    contentDescription = "Stop speaking",
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                            else -> {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                                    contentDescription = "Listen to message",
-                                    tint = colors.onSurfaceVariant.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    val ctx = LocalContext.current
+    val footerClipboard = LocalClipboardManager.current
+    val footerHaptic = LocalHapticFeedback.current
+    var copiedReply by remember(msg.id) { mutableStateOf(false) }
+    LaunchedEffect(copiedReply) {
+        if (copiedReply) {
+            delay(1500)
+            copiedReply = false
         }
     }
 
-    if (showTurnInfo) {
-        TurnInfoDialog(
-            msg = msg,
-            modelName = displayModelName ?: "Unknown",
-            contextLimit = effectiveContextLimit,
-            onDismiss = { showTurnInfo = false },
-        )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (speakableText.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        footerClipboard.setText(AnnotatedString(speakableText))
+                        footerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        copiedReply = true
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (copiedReply) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    contentDescription = if (copiedReply) "Copied" else "Copy reply",
+                    tint = if (copiedReply) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.82f),
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+        }
+        if (speakableText.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        com.duettone.standalone.data.EdgeTtsManager.toggleSpeakMessage(
+                            ctx,
+                            msg.id,
+                            speakableText,
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    isThisSpeaking && ttsLoading -> {
+                        ClaudeWaveDots(
+                            color = colors.primary,
+                            dotSize = 3.5.dp,
+                            spacing = 2.dp,
+                            travelDistance = 2.dp,
+                        )
+                    }
+                    isThisSpeaking -> {
+                        Icon(
+                            imageVector = Icons.Rounded.StopCircle,
+                            contentDescription = "Stop speaking",
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    else -> {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = "Listen to message",
+                            tint = colors.onSurfaceVariant.copy(alpha = 0.85f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (onRegenerate != null) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        footerHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onRegenerate()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Regenerate reply",
+                    tint = colors.onSurfaceVariant.copy(alpha = 0.82f),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 

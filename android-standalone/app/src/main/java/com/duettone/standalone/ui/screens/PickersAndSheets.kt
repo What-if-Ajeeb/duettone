@@ -16,6 +16,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,6 +74,8 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.RadioButton
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
@@ -128,17 +130,21 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.duettone.standalone.R
 import com.duettone.standalone.data.PermissionRequest
 import com.duettone.standalone.data.SessionInfo
 import com.duettone.standalone.ui.AppScreen
@@ -157,6 +163,8 @@ fun SessionDrawerContent(
     state: AppUiState,
     vm: MainViewModel,
     onCloseDrawer: () -> Unit,
+    embedded: Boolean = false,
+    showPrimaryNav: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     var showSearchPage by remember { mutableStateOf(false) }
@@ -191,6 +199,8 @@ fun SessionDrawerContent(
 
     ModalDrawerSheet(
         drawerContainerColor = colors.surface,
+        drawerShape = if (embedded) RectangleShape else androidx.compose.material3.DrawerDefaults.shape,
+        windowInsets = if (embedded) WindowInsets(0, 0, 0, 0) else androidx.compose.material3.DrawerDefaults.windowInsets,
         modifier = Modifier.fillMaxSize(),
     ) {
         if (showSearchPage) {
@@ -315,63 +325,76 @@ fun SessionDrawerContent(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = if (embedded) 16.dp else 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // Gemini-style Top Bar: OpenCode on left, Search (🔍) + Close (✕) on right
+            // Brand header: DuetTone tile mark + connection status, search + close actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.Bottom,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "DuetTone",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onSurface,
-                        )
-                        state.serverInfo?.version?.takeIf { it.isNotBlank() }?.let { ver ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_splash_logo),
+                        contentDescription = "DuetTone",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
                             Text(
-                                text = "(v$ver)",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "DuetTone",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onSurface,
+                            )
+                            state.serverInfo?.version?.takeIf { it.isNotBlank() }?.let { ver ->
+                                Text(
+                                    text = "v$ver",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = 3.dp),
+                                )
+                            }
+                        }
+                        val (statusDotColor, statusLabel) = when (state.connection) {
+                            com.duettone.standalone.ui.ConnectionState.CONNECTED -> EmeraldOk to "Connected"
+                            com.duettone.standalone.ui.ConnectionState.CONNECTING -> AmberWarn to "Connecting..."
+                            com.duettone.standalone.ui.ConnectionState.DISCONNECTED -> CoralError to "Disconnected"
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(statusDotColor)
+                            )
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = colors.onSurfaceVariant,
-                                modifier = Modifier.padding(bottom = 5.dp),
+                                fontWeight = FontWeight.Medium,
                             )
                         }
-                    }
-                    val (statusDotColor, statusLabel) = when (state.connection) {
-                        com.duettone.standalone.ui.ConnectionState.CONNECTED -> EmeraldOk to "Connected"
-                        com.duettone.standalone.ui.ConnectionState.CONNECTING -> AmberWarn to "Connecting..."
-                        com.duettone.standalone.ui.ConnectionState.DISCONNECTED -> CoralError to "Disconnected"
-                    }
-                    Row(
-                        modifier = Modifier.padding(start = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(statusDotColor)
-                        )
-                        Text(
-                            text = statusLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = statusDotColor,
-                            fontWeight = FontWeight.Medium,
-                        )
                     }
                 }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Box(
                         modifier = Modifier
@@ -380,18 +403,64 @@ fun SessionDrawerContent(
                             .clickable { showSearchPage = true },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Search, "Search chats", tint = colors.onSurface, modifier = Modifier.size(23.dp))
+                        Icon(Icons.Rounded.Search, "Search chats", tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .clickable(onClick = onCloseDrawer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Close, "Close menu", tint = colors.onSurface, modifier = Modifier.size(23.dp))
+                    if (!embedded) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onCloseDrawer),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Close, "Close menu", tint = colors.onSurfaceVariant, modifier = Modifier.size(22.dp))
+                        }
                     }
                 }
+            }
+
+            if (showPrimaryNav) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val primaryItems = listOf(
+                        Triple(AppScreen.CHAT, Icons.Rounded.ChatBubbleOutline, "Chat"),
+                        Triple(AppScreen.MCPS, Icons.Rounded.Extension, "Connectors"),
+                        Triple(AppScreen.SKILLS, Icons.Rounded.AutoAwesome, "Skills"),
+                        Triple(AppScreen.TERMINAL, Icons.Rounded.Terminal, "Terminal"),
+                        Triple(AppScreen.SETTINGS, Icons.Rounded.Settings, "Settings"),
+                    )
+                    primaryItems.forEach { (screen, icon, label) ->
+                        val active = state.screen == screen
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (active) colors.primaryContainer else Color.Transparent)
+                                .clickable {
+                                    vm.navigate(screen)
+                                    if (!embedded) onCloseDrawer()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (active) colors.primary else colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = colors.outline.copy(alpha = 0.7f))
             }
 
             val activeDir = state.activeWorkingDir.ifBlank { state.settings.workingDirectory }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.duettone.standalone.ui.AppUiState
 import com.duettone.standalone.ui.MainViewModel
+import com.duettone.standalone.ui.components.ClaudeTopBar
 import com.duettone.standalone.ui.components.RefreshingChromeButton
 import com.duettone.standalone.ui.components.SkeletonCardList
 
@@ -60,55 +62,31 @@ fun SkillsScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding(),
+    com.duettone.standalone.ui.components.DuetCenteredPage(
+        modifier = Modifier.statusBarsPadding(),
+        maxWidth = 880.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            CircularChromeButton(onClick = { vm.navigateBack() }) {
-                Icon(
-                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "Skills",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
-                )
-                Surface(
-                    color = colors.secondaryContainer,
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text(
-                        text = "${state.skills.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        ClaudeTopBar(
+            title = "Skills",
+            subtitle = "${state.skills.size} skill${if (state.skills.size == 1) "" else "s"}",
+            leadingIcon = Icons.Rounded.AutoAwesome,
+            navigationIcon = {
+                CircularChromeButton(onClick = { vm.navigateBack() }) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-            }
-            RefreshingChromeButton(
-                isRefreshing = state.isRefreshingSkills,
-                onClick = { vm.refreshSkillsAndCommands() },
-            )
-        }
+            },
+            actions = {
+                RefreshingChromeButton(
+                    isRefreshing = state.isRefreshingSkills,
+                    onClick = { vm.refreshSkillsAndCommands() },
+                )
+            },
+        )
 
         Surface(
             color = colors.surface,

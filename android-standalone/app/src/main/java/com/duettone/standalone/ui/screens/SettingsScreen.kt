@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -106,6 +107,8 @@ import com.duettone.standalone.ui.AppScreen
 import com.duettone.standalone.ui.AppUiState
 import com.duettone.standalone.ui.ConnectionState
 import com.duettone.standalone.ui.MainViewModel
+import com.duettone.standalone.ui.components.ClaudeTopBar
+import com.duettone.standalone.ui.components.ClaudeTopBarButton
 import com.duettone.standalone.ui.theme.AmberWarn
 import com.duettone.standalone.ui.theme.CoralError
 import com.duettone.standalone.ui.theme.EmeraldOk
@@ -221,11 +224,9 @@ fun SettingsScreen(
     }
     val activeServer = state.settings.activeServer
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding(),
+    com.duettone.standalone.ui.components.DuetCenteredPage(
+        modifier = Modifier.statusBarsPadding(),
+        maxWidth = 900.dp,
     ) {
         AnimatedContent(
             targetState = activeSubPage,
@@ -236,46 +237,31 @@ fun SettingsScreen(
             },
             label = "settings_header_shared_axis",
         ) { headerPage ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = if (headerPage != null) 8.dp else 20.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
+            ClaudeTopBar(
+                title = headerPage?.title ?: "Settings",
+                subtitle = if (headerPage == null) "Preferences & connections" else "Settings",
+                leadingIcon = Icons.Rounded.Settings,
+                navigationIcon = {
                     if (headerPage != null) {
-                        IconButton(onClick = { activeSubPage = null }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back to Settings",
-                                tint = colors.onBackground,
-                            )
-                        }
+                        ClaudeTopBarButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to Settings",
+                            onClick = { activeSubPage = null },
+                        )
                     }
-                    Text(
-                        text = headerPage?.title ?: "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (headerPage == null) {
-                    com.duettone.standalone.ui.components.RefreshingChromeButton(
-                        isRefreshing = state.isRefreshingSettings,
-                        onClick = {
-                            vm.refreshOpenCodeSettings()
-                            vm.probeAllServers()
-                        },
-                    )
-                }
-            }
+                },
+                actions = {
+                    if (headerPage == null) {
+                        com.duettone.standalone.ui.components.RefreshingChromeButton(
+                            isRefreshing = state.isRefreshingSettings,
+                            onClick = {
+                                vm.refreshOpenCodeSettings()
+                                vm.probeAllServers()
+                            },
+                        )
+                    }
+                },
+            )
         }
 
         Surface(

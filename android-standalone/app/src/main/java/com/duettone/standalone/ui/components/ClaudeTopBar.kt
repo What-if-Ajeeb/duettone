@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,10 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Warm, Claude-inspired top bar reconstructed from the mobile reference:
- * - soft outlined circular action buttons with a subtle lift
- * - a rounded title pill in the center with an optional icon, title and accent subtitle
- * - generous airy spacing on the warm paper canvas
+ * Warm, Claude-inspired top bar:
+ * - circular outlined action buttons on both edges
+ * - a rounded, flat title pill centered between them
+ * - title + optional accent subtitle kept centered even on wide tablet panes
  */
 @Composable
 fun ClaudeTopBar(
@@ -46,39 +45,44 @@ fun ClaudeTopBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .height(60.dp)
             .background(colors.background)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
     ) {
         if (navigationIcon != null) {
-            navigationIcon()
+            Row(
+                modifier = Modifier.align(Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                navigationIcon()
+            }
         }
 
         Surface(
             color = colors.surfaceVariant,
-            shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, colors.outline),
-            shadowElevation = 1.dp,
+            shape = RoundedCornerShape(26.dp),
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.9f)),
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 52.dp)
                 .height(46.dp),
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.Center,
             ) {
                 if (leadingIcon != null) {
                     Box(
                         modifier = Modifier
                             .size(28.dp)
-                            .background(colors.secondaryContainer, RoundedCornerShape(9.dp)),
+                            .background(colors.secondaryContainer, RoundedCornerShape(10.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -88,13 +92,15 @@ fun ClaudeTopBar(
                             modifier = Modifier.size(16.dp),
                         )
                     }
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(9.dp))
                 }
 
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1f, fill = false)
                         .then(titleModifier),
                     verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.Start,
                 ) {
                     Text(
                         text = title,
@@ -126,6 +132,7 @@ fun ClaudeTopBar(
         }
 
         Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             content = actions,
@@ -147,14 +154,14 @@ fun ClaudeTopBarButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.size(46.dp),
+        modifier = modifier.size(44.dp),
         shape = CircleShape,
         color = colors.surfaceVariant,
         contentColor = tint,
-        shadowElevation = 1.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(
             1.dp,
-            if (enabled) colors.outline else colors.outline.copy(alpha = 0.6f),
+            if (enabled) colors.outline.copy(alpha = 0.9f) else colors.outline.copy(alpha = 0.5f),
         ),
     ) {
         Box(contentAlignment = Alignment.Center) {

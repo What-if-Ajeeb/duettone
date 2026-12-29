@@ -255,6 +255,13 @@ private val ClaudeTypography = Typography(
         lineHeight = 32.sp,
         letterSpacing = (-0.35).sp,
     ),
+    headlineSmall = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp,
+        letterSpacing = (-0.3).sp,
+    ),
     titleLarge = TextStyle(
         fontFamily = InterFontFamily,
         fontWeight = FontWeight.SemiBold,
@@ -268,6 +275,13 @@ private val ClaudeTypography = Typography(
         fontSize = 17.sp,
         lineHeight = 23.sp,
         letterSpacing = (-0.15).sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = (-0.1).sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = InterFontFamily,
@@ -298,6 +312,12 @@ private val ClaudeTypography = Typography(
             alignment = LineHeightStyle.Alignment.Center,
             trim = LineHeightStyle.Trim.None,
         ),
+    ),
+    labelLarge = TextStyle(
+        fontFamily = InterFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = InterFontFamily,

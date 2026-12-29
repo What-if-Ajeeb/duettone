@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,6 +53,7 @@ import com.duettone.standalone.data.SessionInfo
 import com.duettone.standalone.ui.AppScreen
 import com.duettone.standalone.ui.AppUiState
 import com.duettone.standalone.ui.MainViewModel
+import com.duettone.standalone.ui.components.ClaudeTopBar
 
 @Composable
 fun SessionsScreen(
@@ -125,38 +127,32 @@ fun SessionsScreen(
             )
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding(),
+    com.duettone.standalone.ui.components.DuetCenteredPage(
+        modifier = Modifier.statusBarsPadding(),
+        maxWidth = 900.dp,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            CircularChromeButton(onClick = { vm.navigate(AppScreen.CHAT) }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.onSurface, modifier = Modifier.size(20.dp))
-            }
-            Text(
-                text = "All Sessions (${state.sessions.size})",
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.onBackground,
-            )
-            CircularChromeButton(
-                onClick = { vm.openFolderPicker() },
-            ) {
-                Icon(
-                    Icons.Rounded.FolderOpen,
-                    "Open Workspace",
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        ClaudeTopBar(
+            title = "All Sessions",
+            subtitle = "${state.sessions.size} session${if (state.sessions.size == 1) "" else "s"}",
+            leadingIcon = Icons.Rounded.History,
+            navigationIcon = {
+                CircularChromeButton(onClick = { vm.navigate(AppScreen.CHAT) }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.onSurface, modifier = Modifier.size(20.dp))
+                }
+            },
+            actions = {
+                CircularChromeButton(
+                    onClick = { vm.openFolderPicker() },
+                ) {
+                    Icon(
+                        Icons.Rounded.FolderOpen,
+                        "Open Workspace",
+                        tint = colors.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            },
+        )
 
         Surface(
             color = colors.surface,

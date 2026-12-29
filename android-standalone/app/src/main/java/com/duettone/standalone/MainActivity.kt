@@ -29,11 +29,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.AlertDialog
@@ -345,169 +349,208 @@ class MainActivity : ComponentActivity() {
                     AppScreen.SETTINGS,
                 )
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    ModalNavigationDrawer(
-                        drawerState = drawerState,
-                        gesturesEnabled = (state.screen == AppScreen.CHAT) || drawerState.isOpen,
-                        drawerContent = {
-                            if (state.screen == AppScreen.CHAT || drawerState.isOpen || drawerState.targetValue == DrawerValue.Open || drawerState.isAnimationRunning) {
-                                SessionDrawerContent(
-                                    state = state,
-                                    vm = vm,
-                                    onCloseDrawer = { scope.launch { drawerState.close() } },
-                                )
-                            } else {
-                                androidx.compose.material3.ModalDrawerSheet(
-                                    drawerContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {}
-                            }
-                        },
+                val isExpandedLayout = com.duettone.standalone.ui.components.rememberDuetExpandedLayout()
+                val showBottomNav = isPrimaryTab && !isExpandedLayout
+                val navDensity = LocalDensity.current
+                var staticNavBarHeightPx by remember { mutableIntStateOf(0) }
+                val consumedNavBottomDp = if (showBottomNav) with(navDensity) { staticNavBarHeightPx.toDp() } else 0.dp
+                val openDrawer = {
+                    keyboardController?.hide()
+                    focusManager.clearFocus()
+                    scope.launch { drawerState.open() }
+                    Unit
+                }
+
+                val primaryContent: @Composable () -> Unit = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(MaterialTheme.colorScheme.background)
-                        ) {
-                            val openDrawer = {
-                                keyboardController?.hide()
-                                focusManager.clearFocus()
-                                scope.launch { drawerState.open() }
-                                Unit
-                            }
-
-                            val navDensity = LocalDensity.current
-                            var staticNavBarHeightPx by remember { mutableIntStateOf(0) }
-                            val consumedNavBottomDp = if (isPrimaryTab) with(navDensity) { staticNavBarHeightPx.toDp() } else 0.dp
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                        .consumeWindowInsets(PaddingValues(bottom = consumedNavBottomDp)),
-                                ) {
-                                AnimatedContent(
-                                    targetState = state.screen,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .graphicsLayer {
-                                            val rawP = predictiveBackProgress.value
-                                            if (rawP > 0f) {
-                                                val p = rawP.coerceIn(0f, 1f)
-                                                translationX = p * 44.dp.toPx()
-                                                val sc = 1f - (p * 0.045f)
-                                                scaleX = sc
-                                                scaleY = sc
-                                                alpha = 1f - (p * 0.14f)
-                                            }
-                                        },
-                                    transitionSpec = {
-                                        fadeIn(tween(110, easing = FastOutSlowInEasing)) togetherWith
-                                            fadeOut(tween(80, easing = FastOutSlowInEasing)) using
-                                            SizeTransform(clip = false)
-                                    },
-                                    label = "screen_transition",
-                                ) { targetScreen ->
-                                    when (targetScreen) {
-                                        AppScreen.CHAT -> ChatScreen(
-                                            state = state,
-                                            vm = vm,
-                                            onOpenDrawer = openDrawer,
-                                            onRequestTermuxPermission = requestTermuxPermission,
-                                        )
-                                        AppScreen.MCPS -> McpScreen(
-                                            state = state,
-                                            vm = vm,
-                                            onOpenDrawer = openDrawer,
-                                        )
-                                        AppScreen.SKILLS -> SkillsScreen(
-                                            state = state,
-                                            vm = vm,
-                                            onOpenDrawer = openDrawer,
-                                        )
-                                        AppScreen.TERMINAL -> TerminalScreen(
-                                            state = state,
-                                            vm = vm,
-                                            onOpenDrawer = openDrawer,
-                                        )
-                                        AppScreen.SETTINGS -> SettingsScreen(
-                                            state = state,
-                                            vm = vm,
-                                            onOpenDrawer = openDrawer,
-                                            onRequestTermuxPermission = requestTermuxPermission,
-                                        )
-                                        AppScreen.CONNECT -> ConnectScreen(
-                                            state = state,
-                                            vm = vm,
-                                        )
-                                        AppScreen.SESSIONS -> SessionsScreen(
-                                            state = state,
-                                            vm = vm,
-                                            listState = sessionsListState,
-                                            searchQuery = sessionsSearchQuery,
-                                            onSearchQueryChange = { sessionsSearchQuery = it },
-                                            expandedFolders = sessionsExpandedFolders,
-                                            onExpandedFoldersChange = { sessionsExpandedFolders = it },
-                                        )
-                                        AppScreen.FOLDERS -> FolderPickerScreen(
-                                            state = state,
-                                            vm = vm,
-                                        )
-                                        AppScreen.DIFF -> SessionDiffScreen(
-                                            state = state,
-                                            vm = vm,
-                                        )
-                                        AppScreen.EDITOR -> CodeEditorScreen(
-                                            state = state,
-                                            vm = vm,
-                                        )
-                                    }
-                                }
-
-                                }
-
-                                // Static BottomNavBar (never hides/unhides or jumps on IME open/close)
-                                if (isPrimaryTab) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .onSizeChanged { staticNavBarHeightPx = it.height },
-                                    ) {
-                                        ClaudeBottomNavBar(
-                                            current = state.screen,
-                                            onNavigate = { vm.navigate(it) },
-                                        )
-                                    }
-                                }
-                            }
-
-                            SnackbarHost(
-                                hostState = snackbarHostState,
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .statusBarsPadding()
-                                    .padding(top = 82.dp, start = 20.dp, end = 20.dp),
-                            ) { data ->
-                                val colors = androidx.compose.material3.MaterialTheme.colorScheme
-                                androidx.compose.material3.Surface(
-                                    color = colors.surfaceVariant,
-                                    contentColor = colors.onSurface,
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                                    shadowElevation = 6.dp,
-                                    modifier = Modifier.border(
-                                        1.dp,
-                                        colors.outline,
-                                        androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
-                                    ),
-                                ) {
-                                    androidx.compose.material3.Text(
-                                        text = data.visuals.message,
-                                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                                        color = colors.onSurface,
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .consumeWindowInsets(PaddingValues(bottom = consumedNavBottomDp)),
+                            ) {
+                            AnimatedContent(
+                                targetState = state.screen,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val rawP = predictiveBackProgress.value
+                                        if (rawP > 0f) {
+                                            val p = rawP.coerceIn(0f, 1f)
+                                            translationX = p * 44.dp.toPx()
+                                            val sc = 1f - (p * 0.045f)
+                                            scaleX = sc
+                                            scaleY = sc
+                                            alpha = 1f - (p * 0.14f)
+                                        }
+                                    },
+                                transitionSpec = {
+                                    fadeIn(tween(110, easing = FastOutSlowInEasing)) togetherWith
+                                        fadeOut(tween(80, easing = FastOutSlowInEasing)) using
+                                        SizeTransform(clip = false)
+                                },
+                                label = "screen_transition",
+                            ) { targetScreen ->
+                                when (targetScreen) {
+                                    AppScreen.CHAT -> ChatScreen(
+                                        state = state,
+                                        vm = vm,
+                                        onOpenDrawer = openDrawer,
+                                        onRequestTermuxPermission = requestTermuxPermission,
+                                    )
+                                    AppScreen.MCPS -> McpScreen(
+                                        state = state,
+                                        vm = vm,
+                                        onOpenDrawer = openDrawer,
+                                    )
+                                    AppScreen.SKILLS -> SkillsScreen(
+                                        state = state,
+                                        vm = vm,
+                                        onOpenDrawer = openDrawer,
+                                    )
+                                    AppScreen.TERMINAL -> TerminalScreen(
+                                        state = state,
+                                        vm = vm,
+                                        onOpenDrawer = openDrawer,
+                                    )
+                                    AppScreen.SETTINGS -> SettingsScreen(
+                                        state = state,
+                                        vm = vm,
+                                        onOpenDrawer = openDrawer,
+                                        onRequestTermuxPermission = requestTermuxPermission,
+                                    )
+                                    AppScreen.CONNECT -> ConnectScreen(
+                                        state = state,
+                                        vm = vm,
+                                    )
+                                    AppScreen.SESSIONS -> SessionsScreen(
+                                        state = state,
+                                        vm = vm,
+                                        listState = sessionsListState,
+                                        searchQuery = sessionsSearchQuery,
+                                        onSearchQueryChange = { sessionsSearchQuery = it },
+                                        expandedFolders = sessionsExpandedFolders,
+                                        onExpandedFoldersChange = { sessionsExpandedFolders = it },
+                                    )
+                                    AppScreen.FOLDERS -> FolderPickerScreen(
+                                        state = state,
+                                        vm = vm,
+                                    )
+                                    AppScreen.DIFF -> SessionDiffScreen(
+                                        state = state,
+                                        vm = vm,
+                                    )
+                                    AppScreen.EDITOR -> CodeEditorScreen(
+                                        state = state,
+                                        vm = vm,
                                     )
                                 }
                             }
+
+                            }
+
+                            // Static BottomNavBar (never hides/unhides or jumps on IME open/close)
+                            if (showBottomNav) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { staticNavBarHeightPx = it.height },
+                                ) {
+                                    ClaudeBottomNavBar(
+                                        current = state.screen,
+                                        onNavigate = { vm.navigate(it) },
+                                    )
+                                }
+                            }
+                        }
+
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 82.dp, start = 20.dp, end = 20.dp),
+                        ) { data ->
+                            val colors = androidx.compose.material3.MaterialTheme.colorScheme
+                            androidx.compose.material3.Surface(
+                                color = colors.surfaceVariant,
+                                contentColor = colors.onSurface,
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.border(
+                                    1.dp,
+                                    colors.outline,
+                                    androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+                                ),
+                            ) {
+                                androidx.compose.material3.Text(
+                                    text = data.visuals.message,
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurface,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (isExpandedLayout) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .width(com.duettone.standalone.ui.components.DuetSidebarWidth)
+                                    .fillMaxHeight(),
+                            ) {
+                                SessionDrawerContent(
+                                    state = state,
+                                    vm = vm,
+                                    onCloseDrawer = {},
+                                    embedded = true,
+                                    showPrimaryNav = true,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .navigationBarsPadding(),
+                            ) {
+                                primaryContent()
+                            }
+                        }
+                    } else {
+                        ModalNavigationDrawer(
+                            drawerState = drawerState,
+                            gesturesEnabled = (state.screen == AppScreen.CHAT) || drawerState.isOpen,
+                            drawerContent = {
+                                if (state.screen == AppScreen.CHAT || drawerState.isOpen || drawerState.targetValue == DrawerValue.Open || drawerState.isAnimationRunning) {
+                                    SessionDrawerContent(
+                                        state = state,
+                                        vm = vm,
+                                        onCloseDrawer = { scope.launch { drawerState.close() } },
+                                    )
+                                } else {
+                                    androidx.compose.material3.ModalDrawerSheet(
+                                        drawerContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {}
+                                }
+                            },
+                        ) {
+                            primaryContent()
                         }
                     }
 

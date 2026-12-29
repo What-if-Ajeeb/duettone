@@ -2377,6 +2377,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { api.deleteSession(sessionId) }
                 .onSuccess {
                     prefs.removePinnedSession(sessionId)
+                    val deletedSession = _state.value.sessions.firstOrNull { it.id == sessionId }
+                    val rootSessionId = deletedSession?.parentID?.takeIf { it.isNotBlank() } ?: sessionId
+                    com.duettone.standalone.data.AiPermissionManager.clearSessionGrants(rootSessionId)
+                    if (rootSessionId != sessionId) {
+                        com.duettone.standalone.data.AiPermissionManager.clearSessionGrants(sessionId)
+                    }
                     _state.update { st ->
                         val next = st.sessions.filterNot { it.id == sessionId }
                         val deletedCurrent = st.currentSession?.id == sessionId

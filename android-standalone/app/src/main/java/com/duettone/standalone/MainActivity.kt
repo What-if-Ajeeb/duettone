@@ -245,9 +245,20 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.RequestPermission()
             ) { }
 
-            LaunchedEffect(Unit) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            LaunchedEffect(state.setupStep, state.settings.notificationsEnabled) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    state.setupStep == com.duettone.standalone.ui.SetupStep.NONE &&
+                    state.settings.notificationsEnabled &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS,
+                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    val promptPrefs = getSharedPreferences("opencode_permission_prompts", MODE_PRIVATE)
+                    if (!promptPrefs.getBoolean("notif_prompted_v1", false)) {
+                        promptPrefs.edit().putBoolean("notif_prompted_v1", true).apply()
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 }
             }
 

@@ -20,6 +20,7 @@ import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
@@ -227,7 +228,13 @@ class StandaloneBridgeServer(private val context: Context) {
     ): Boolean {
         val allowed = AiPermissionManager.requestAccess(context, capability, actionTitle, targetDetail)
         if (!allowed) {
-            writeResponse(s, 403, "Permission denied by user for '${capability.title}'. Enable it in OpenCode Settings > AI Permissions.")
+            if (capability.androidPermKind != AndroidPermKind.NONE &&
+                !AiPermissionManager.hasSystemPermission(context, capability)
+            ) {
+                writeResponse(s, 412, "Android OS permission for '${capability.title}' is not granted yet. Open OpenCode Settings > AI Permissions to grant it.")
+            } else {
+                writeResponse(s, 403, "Permission denied by user for '${capability.title}'. Enable it in OpenCode Settings > AI Permissions.")
+            }
             return false
         }
         if (requireSystemPerm && !AiPermissionManager.hasSystemPermission(context, capability)) {
@@ -246,15 +253,29 @@ class StandaloneBridgeServer(private val context: Context) {
         }
         val trimmed = target.trim()
         val isUri = URI_SCHEME_REGEX.matches(trimmed) && !trimmed.startsWith("file://", ignoreCase = true)
+        val resolvedFile = if (isUri) null else resolveBridgeFile(trimmed)
+        if (!isUri && resolvedFile == null) {
+            writeResponse(s, 400, "Invalid or unsupported file path")
+            return
+        }
+        if (!isUri && isExternalStorageFile(resolvedFile!!) &&
+            !checkGate(s, AiCapability.STORAGE_SDCARD, "Open Shared Storage File", trimmed)
+        ) {
+            return
+        }
         val cap = if (isUri) AiCapability.OPEN_URLS else AiCapability.OPEN_FILES
         val actionTitle = if (isUri) "Open URL / Deep Link" else if (mode == "edit") "Edit File in Android App" else "Open File in Android App"
         if (!checkGate(s, cap, actionTitle, trimmed)) return
+        if (!isUri && !resolvedFile!!.exists()) {
+            writeResponse(s, 404, "File not found: $trimmed")
+            return
+        }
 
-        val ok = openTarget(trimmed, isUri = isUri, editMode = mode == "edit")
+        val ok = openTarget(trimmed, isUri = isUri, editMode = mode == "edit", resolvedFile = resolvedFile)
         writeResponse(s, if (ok) 200 else 500, if (ok) "OK" else "Failed to open target: $trimmed")
     }
 
-    private fun openTarget(trimmed: String, isUri: Boolean, editMode: Boolean): Boolean {
+    private fun openTarget(trimmed: String, isUri: Boolean, editMode: Boolean, resolvedFile: File?): Boolean {
         return runCatching {
             val intent = if (isUri) {
                 if (trimmed.startsWith("intent:", ignoreCase = true)) {
@@ -263,7 +284,7 @@ class StandaloneBridgeServer(private val context: Context) {
                     Intent(Intent.ACTION_VIEW, Uri.parse(trimmed))
                 }
             } else {
-                val resolved = resolveDebianPathToAndroidFile(trimmed)
+                val resolved = resolvedFile ?: return false
                 if (!resolved.exists()) return false
                 val uri = FileProvider.getUriForFile(
                     context,
@@ -276,7 +297,9 @@ class StandaloneBridgeServer(private val context: Context) {
                 val action = if (editMode) Intent.ACTION_EDIT else Intent.ACTION_VIEW
                 Intent(action).apply {
                     setDataAndType(uri, mime)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    val grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        if (editMode) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0
+                    addFlags(grantFlags)
                 }
             }
             AiPermissionManager.startActivitySafely(context, intent)
@@ -533,13 +556,25 @@ class StandaloneBridgeServer(private val context: Context) {
             writeResponse(s, 400, "Missing text or file")
             return
         }
+        val resolvedFile = if (fileParam.isNotBlank()) resolveBridgeFile(fileParam) else null
+        if (fileParam.isNotBlank() && resolvedFile == null) {
+            writeResponse(s, 400, "Invalid or unsupported file path")
+            return
+        }
+        if (resolvedFile != null && isExternalStorageFile(resolvedFile) &&
+            !checkGate(s, AiCapability.STORAGE_SDCARD, "Share Shared Storage File", fileParam)
+        ) {
+            return
+        }
         if (!checkGate(s, AiCapability.SHARE_SHEET, "Share via Android", detail)) return
+        if (resolvedFile != null && !resolvedFile.exists()) {
+            writeResponse(s, 404, "File not found: $fileParam")
+            return
+        }
         val ok = runCatching {
-            val sendIntent = if (fileParam.isNotBlank()) {
-                val f = resolveDebianPathToAndroidFile(fileParam)
-                if (!f.exists()) return@runCatching false
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+            val sendIntent = if (resolvedFile != null) {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", resolvedFile)
+                val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(resolvedFile.extension.lowercase()) ?: "*/*"
                 Intent(Intent.ACTION_SEND).apply {
                     type = mime
                     putExtra(Intent.EXTRA_STREAM, uri)
@@ -1105,25 +1140,61 @@ class StandaloneBridgeServer(private val context: Context) {
         }
     }
 
-    private fun resolveDebianPathToAndroidFile(virtualPath: String): File {
-        val clean = virtualPath.removePrefix("file://").trim()
-        return when {
-            clean == "/sdcard" || clean.startsWith("/sdcard/") -> File(clean)
+    private fun canonicalDir(dir: File): File? =
+        runCatching { dir.canonicalFile }.getOrNull()
+
+    private fun isWithinDir(baseDir: File, file: File): Boolean {
+        val base = canonicalDir(baseDir) ?: return false
+        val target = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        val basePath = base.path.trimEnd(File.separatorChar)
+        return target.path == basePath || target.path.startsWith("$basePath${File.separatorChar}")
+    }
+
+    private fun externalStorageRoot(): File? =
+        runCatching { Environment.getExternalStorageDirectory().canonicalFile }.getOrNull()
+
+    private fun isExternalStorageFile(file: File): Boolean {
+        val ext = externalStorageRoot() ?: return false
+        val target = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        return isWithinDir(ext, target)
+    }
+
+    /**
+     * Resolves a Debian/Android virtual path to a concrete host File while
+     * ensuring canonical containment inside either the app's Debian rootfs or
+     * primary shared storage. Rejects `..` traversal and symlink escapes.
+     */
+    private fun resolveBridgeFile(virtualPath: String): File? {
+        val raw = virtualPath.trim()
+        if (raw.isBlank() || raw.contains('\u0000')) return null
+        val clean = if (raw.startsWith("file://", ignoreCase = true)) raw.substring(7) else raw
+        if (clean.isBlank() || clean.contains('\u0000')) return null
+
+        val debianRoot = File(context.filesDir, "debian-rootfs")
+        val externalRoot = Environment.getExternalStorageDirectory()
+        val candidate = when {
+            clean == "/sdcard" -> externalRoot
+            clean.startsWith("/sdcard/") -> File(externalRoot, clean.removePrefix("/sdcard/"))
             clean == "/storage" || clean.startsWith("/storage/") -> File(clean)
             clean == "/root" || clean.startsWith("/root/") -> {
                 val rel = clean.removePrefix("/root").trimStart('/')
-                if (rel.startsWith("storage/shared/")) {
-                    File("/sdcard", rel.removePrefix("storage/shared/"))
-                } else {
-                    File(File(context.filesDir, "debian-rootfs/root"), rel)
+                when {
+                    rel == "" -> File(debianRoot, "root")
+                    rel == "storage/shared" || rel.startsWith("storage/shared/") ->
+                        File(externalRoot, rel.removePrefix("storage/shared").trimStart('/'))
+                    else -> File(debianRoot, "root/$rel")
                 }
             }
-            clean.startsWith("~/") -> {
-                val rel = clean.removePrefix("~/")
-                File(File(context.filesDir, "debian-rootfs/root"), rel)
-            }
-            clean.startsWith("/") -> File(File(context.filesDir, "debian-rootfs"), clean.trimStart('/'))
-            else -> File(File(context.filesDir, "debian-rootfs/root"), clean)
+            clean == "~" -> File(debianRoot, "root")
+            clean.startsWith("~/") -> File(debianRoot, "root/${clean.removePrefix("~/")}")
+            clean.startsWith("/") -> File(debianRoot, clean.trimStart('/'))
+            else -> File(debianRoot, "root/$clean")
+        }
+        val canonical = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        return when {
+            isWithinDir(debianRoot, canonical) -> canonical
+            isWithinDir(externalRoot, canonical) -> canonical
+            else -> null
         }
     }
 
@@ -1139,11 +1210,11 @@ class StandaloneBridgeServer(private val context: Context) {
     private fun handleMemoryView(s: Socket, q: Map<String, String>) {
         if (!checkMemoryEnabled(s)) return
         val target = q["target"]?.takeIf { it.isNotBlank() }
+        if (!checkGate(s, AiCapability.MEMORY_MANAGE, "View Persistent Memory", "Target: ${target ?: "memory"}")) return
         writeResponse(s, 200, MemoryManager.view(context, target))
     }
 
     private fun handleMemorySave(s: Socket, q: Map<String, String>, bodyText: String) {
-        if (!checkMemoryEnabled(s)) return
         val target = q["target"]?.takeIf { it.isNotBlank() } ?: "memory"
         val append = q["append"]?.equals("true", ignoreCase = true) == true || q["append"] == "1"
         val content = bodyText.ifBlank { q["text"].orEmpty() }.trim()
@@ -1151,33 +1222,42 @@ class StandaloneBridgeServer(private val context: Context) {
             writeResponse(s, 400, "Missing memory content")
             return
         }
+        if (!checkMemoryEnabled(s)) return
+        if (!checkGate(
+                s,
+                AiCapability.MEMORY_MANAGE,
+                if (append) "Append Persistent Memory" else "Save Persistent Memory",
+                "Target: $target\n" + content.take(400),
+            )
+        ) return
         val result = MemoryManager.save(context, target, content, append = append, fromAi = true)
         writeResponse(s, 200, result)
     }
 
     private fun handleMemorySearch(s: Socket, q: Map<String, String>) {
-        if (!checkMemoryEnabled(s)) return
         val query = q["q"].orEmpty().trim()
         if (query.isBlank()) {
             writeResponse(s, 400, "Missing search query 'q'")
             return
         }
+        if (!checkMemoryEnabled(s)) return
+        if (!checkGate(s, AiCapability.MEMORY_MANAGE, "Search Persistent Memory", "Query: ${query.take(200)}")) return
         writeResponse(s, 200, MemoryManager.search(context, query))
     }
 
     private fun handleMemoryDelete(s: Socket, q: Map<String, String>) {
-        if (!checkMemoryEnabled(s)) return
         val target = q["target"].orEmpty().trim()
         if (target.isBlank()) {
             writeResponse(s, 400, "Missing target to delete")
             return
         }
+        if (!checkMemoryEnabled(s)) return
+        if (!checkGate(s, AiCapability.MEMORY_MANAGE, "Delete Persistent Memory", "Target: $target")) return
         val result = MemoryManager.delete(context, target, fromAi = true)
         writeResponse(s, 200, result)
     }
 
     private fun handleMemoryPatch(s: Socket, q: Map<String, String>, bodyText: String) {
-        if (!checkMemoryEnabled(s)) return
         val target = q["target"].orEmpty().trim().ifBlank { "memory" }
         var oldText = q["old"].orEmpty()
         var newText = q["new"].orEmpty()
@@ -1192,23 +1272,39 @@ class StandaloneBridgeServer(private val context: Context) {
             writeResponse(s, 400, "Missing 'old' text to patch")
             return
         }
+        if (!checkMemoryEnabled(s)) return
+        if (!checkGate(
+                s,
+                AiCapability.MEMORY_MANAGE,
+                "Patch Persistent Memory",
+                "Target: $target\nReplace: ${oldText.take(200)}\nWith: ${newText.take(200)}",
+            )
+        ) return
         val result = MemoryManager.patch(context, target, oldText, newText, fromAi = true)
         writeResponse(s, 200, result)
     }
 
     private fun handleMemoryRemove(s: Socket, q: Map<String, String>, bodyText: String) {
-        if (!checkMemoryEnabled(s)) return
         val target = q["target"].orEmpty().trim().ifBlank { "memory" }
         val matchText = bodyText.ifBlank { q["match"].orEmpty() }.trim()
         if (matchText.isBlank()) {
             writeResponse(s, 400, "Missing match text to remove")
             return
         }
+        if (!checkMemoryEnabled(s)) return
+        if (!checkGate(
+                s,
+                AiCapability.MEMORY_MANAGE,
+                "Remove Line From Persistent Memory",
+                "Target: $target\nMatch: ${matchText.take(200)}",
+            )
+        ) return
         val result = MemoryManager.removeLine(context, target, matchText, fromAi = true)
         writeResponse(s, 200, result)
     }
 
     private fun handleCronList(s: Socket) {
+        if (!checkGate(s, AiCapability.AUTOMATION_CONTROL, "List Scheduled Tasks", "Read saved reminders and scheduled tasks")) return
         writeResponse(s, 200, SchedulerManager.formatListForCli(context))
     }
 
@@ -1221,6 +1317,13 @@ class StandaloneBridgeServer(private val context: Context) {
             writeResponse(s, 400, "Missing reminder/prompt message")
             return
         }
+        if (!checkGate(
+                s,
+                AiCapability.AUTOMATION_CONTROL,
+                if (mode == "agent") "Schedule AI Agent Task" else "Schedule Reminder",
+                "Kind: $kind ($valStr), mode: $mode\n${prompt.take(400)}",
+            )
+        ) return
         val task = when (kind) {
             "in" -> {
                 val mins = valStr.toIntOrNull()
@@ -1269,11 +1372,13 @@ class StandaloneBridgeServer(private val context: Context) {
             writeResponse(s, 400, "Missing task id")
             return
         }
+        if (!checkGate(s, AiCapability.AUTOMATION_CONTROL, "Delete Scheduled Task", "Task ID: $id")) return
         val deleted = SchedulerManager.deleteTask(context, id)
         writeResponse(s, if (deleted) 200 else 404, if (deleted) "OK: Deleted task $id" else "Task $id not found")
     }
 
     private fun handleHeartbeatView(s: Socket) {
+        if (!checkGate(s, AiCapability.AUTOMATION_CONTROL, "View Heartbeat Checklist", "Read HEARTBEAT.md and heartbeat status")) return
         SchedulerManager.init(context)
         val hb = SchedulerManager.heartbeat.value
         val summary = buildString {
@@ -1287,6 +1392,13 @@ class StandaloneBridgeServer(private val context: Context) {
 
     private fun handleHeartbeatSave(s: Socket, bodyText: String) {
         val content = bodyText.trim()
+        if (!checkGate(
+                s,
+                AiCapability.AUTOMATION_CONTROL,
+                "Edit Heartbeat Checklist",
+                "HEARTBEAT.md (${content.length} chars)\n${content.take(400)}",
+            )
+        ) return
         SchedulerManager.updateHeartbeat(context, checklist = content)
         writeResponse(s, 200, "OK: Saved HEARTBEAT.md (${content.length} chars)")
     }
@@ -1308,6 +1420,13 @@ class StandaloneBridgeServer(private val context: Context) {
             writeResponse(s, 400, "Missing signal title/message")
             return
         }
+        if (!checkGate(
+                s,
+                AiCapability.AUTOMATION_CONTROL,
+                "Emit Proactive Signal",
+                "Title: ${title.take(140)}\n${text.take(400)}",
+            )
+        ) return
         ProactiveManager.ingestSignal(
             context = context,
             source = "cli",
@@ -1319,8 +1438,9 @@ class StandaloneBridgeServer(private val context: Context) {
     }
 
     private fun handleProactiveSignals(s: Socket, q: Map<String, String>) {
-        ProactiveManager.init(context)
         val limit = q["limit"]?.toIntOrNull()?.coerceIn(1, 50) ?: 20
+        if (!checkGate(s, AiCapability.AUTOMATION_CONTROL, "Read Proactive Signals", "List last $limit signals")) return
+        ProactiveManager.init(context)
         val inbox = ProactiveManager.state.value.signalInbox.takeLast(limit)
         if (inbox.isEmpty()) {
             writeResponse(s, 200, "No signals.")
@@ -1339,6 +1459,7 @@ class StandaloneBridgeServer(private val context: Context) {
     }
 
     private fun handleProactiveStatus(s: Socket) {
+        if (!checkGate(s, AiCapability.AUTOMATION_CONTROL, "Read Proactive Status", "Proactive engine status and metrics")) return
         ProactiveManager.init(context)
         val st = ProactiveManager.state.value
         val today = ProactiveEngine.localDateKey(System.currentTimeMillis())

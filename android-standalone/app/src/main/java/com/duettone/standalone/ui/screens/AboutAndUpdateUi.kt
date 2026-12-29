@@ -373,7 +373,7 @@ fun AboutSubPage(
                         ),
                         AboutDocSection(
                             "Permissions & Automation",
-                            "Use Settings → AI & Android Permissions for storage, notifications, and optional Shizuku access. Configure cross-session memory and scheduled prompts in Memory & Automation.",
+                            "AI asks for your approval in a live card (Allow / Not now) only when it needs an Android capability; Android system permission prompts appear when required. Link shared storage from Settings → Debian Environment. Configure cross-session memory and scheduled prompts in Memory & Automation.",
                         ),
                         AboutDocSection(
                             "Background Stability",

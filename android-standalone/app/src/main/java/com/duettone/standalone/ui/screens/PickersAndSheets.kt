@@ -1909,10 +1909,8 @@ fun AgentPickerSheet(state: AppUiState, vm: MainViewModel) {
 @Composable
 fun PermissionSheet(req: PermissionRequest, vm: MainViewModel) {
     val colors = MaterialTheme.colorScheme
-    var rejectMessage by remember(req.id) { mutableStateOf("") }
-    var showRejectReason by remember(req.id) { mutableStateOf(false) }
     PickerModalDialog(
-        title = "Permission Required",
+        title = "Approval Required",
         badge = req.action,
         dismissOnClickOutside = false,
         onDismiss = { vm.replyPermission(req, "reject") },
@@ -1963,95 +1961,33 @@ fun PermissionSheet(req: PermissionRequest, vm: MainViewModel) {
                 Text(req.message, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
 
-            if (req.save.isNotEmpty()) {
-                Surface(
-                    color = colors.surfaceVariant,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "Allow Always saves rule:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                        Text(
-                            text = req.save.joinToString(", "),
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = MonoFontFamily),
-                            color = colors.onSurface,
-                        )
-                    }
-                }
-            }
-
-            if (showRejectReason) {
-                OutlinedTextField(
-                    value = rejectMessage,
-                    onValueChange = { rejectMessage = it },
-                    placeholder = { Text("Tell the agent why (optional)...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    singleLine = false,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Text(
+                text = "You approve sensitive actions before AI can act.",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onSurfaceVariant,
+            )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { vm.replyPermission(req, "once") },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.secondary,
-                        contentColor = colors.onSecondary,
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                ) { Text("Allow Once") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedButton(
+                onClick = { vm.replyPermission(req, "reject") },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralError),
+            ) { Text("Not now", maxLines = 1) }
 
-                Button(
-                    onClick = { vm.replyPermission(req, "always") },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldOk,
-                        contentColor = Color.White,
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                ) { Text("Allow Always") }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        if (!showRejectReason) {
-                            showRejectReason = true
-                        } else {
-                            vm.replyPermission(req, "reject", rejectMessage.trim().ifBlank { null })
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralError),
-                ) { Text(if (showRejectReason) "Send Rejection" else "Reject with Note") }
-
-                OutlinedButton(
-                    onClick = { vm.replyPermission(req, "reject") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CoralError),
-                ) { Text("Reject") }
-            }
+            Button(
+                onClick = { vm.replyPermission(req, "once") },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(20.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = Color.White,
+                ),
+            ) { Text("Allow", maxLines = 1) }
         }
     }
 }

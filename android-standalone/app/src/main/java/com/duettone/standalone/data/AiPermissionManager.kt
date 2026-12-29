@@ -399,7 +399,6 @@ object AiPermissionManager {
     private val _policies = MutableStateFlow<Map<AiCapability, PermissionPolicy>>(
         AiCapability.entries.associateWith { it.defaultPolicy }
     )
-    val policies: StateFlow<Map<AiCapability, PermissionPolicy>> = _policies.asStateFlow()
 
     private val _defaultTtsLang = MutableStateFlow("")
     val defaultTtsLang: StateFlow<String> = _defaultTtsLang.asStateFlow()
@@ -529,19 +528,6 @@ object AiPermissionManager {
         }
     }
 
-    fun resetAllToDefaults(context: Context) {
-        init(context)
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-        val defaults = AiCapability.entries.associateWith { cap ->
-            editor.putString(cap.id, cap.defaultPolicy.key)
-            cap.defaultPolicy
-        }
-        editor.apply()
-        _policies.value = defaults
-        runCatching { StandaloneRuntime(context.applicationContext).syncManagedAgentsSection() }
-    }
-
     fun setForegroundActivity(activity: Activity?) {
         foregroundActivityRef = activity?.let { WeakReference(it) }
     }
@@ -662,10 +648,12 @@ object AiPermissionManager {
 
     /**
      * Synchronously gates an incoming Android Bridge request.
-     * - Missing required Android OS permission -> syncs to DENY and returns false
-     * - DENY -> returns false immediately
-     * - ALLOW_ALWAYS -> returns true immediately
-     * - ASK -> returns true if already granted for active session; otherwise shows approval modal
+     *
+     * Every capability is approved on demand through a live two-option card:
+     * - safe auto-allow capabilities pass silently once their Android OS permission is granted
+     * - a capability already approved for the active chat session passes silently
+     * - everything else shows the live approval card, including when an Android OS permission
+     *   still needs to be granted (the card's Allow action triggers the OS prompt/settings)
      */
     fun requestAccess(
         context: Context,
@@ -674,29 +662,18 @@ object AiPermissionManager {
         targetDetail: String,
     ): Boolean {
         init(context)
-        if (capability.androidPermKind != AndroidPermKind.NONE && !hasSystemPermission(context, capability)) {
-            syncWithSystemPermissions(context)
-            return false
-        }
-        when (getPolicy(context, capability)) {
-            PermissionPolicy.DENY -> return false
-            PermissionPolicy.ALLOW_ALWAYS -> return true
-            PermissionPolicy.ASK -> {
-                if (isGrantedForActiveSession(capability)) return true
-            }
+        val osReady = capability.androidPermKind == AndroidPermKind.NONE ||
+            hasSystemPermission(context, capability)
+        if (osReady) {
+            if (capability.defaultPolicy == PermissionPolicy.ALLOW_ALWAYS) return true
+            if (isGrantedForActiveSession(capability)) return true
         }
         synchronized(approvalLock) {
-            if (capability.androidPermKind != AndroidPermKind.NONE && !hasSystemPermission(context, capability)) {
-                syncWithSystemPermissions(context)
-                return false
-            }
-            // Re-check policy & session grant in case an earlier queued request chose "Allow Always" or "Allow This Session"
-            when (getPolicy(context, capability)) {
-                PermissionPolicy.DENY -> return false
-                PermissionPolicy.ALLOW_ALWAYS -> return true
-                PermissionPolicy.ASK -> {
-                    if (isGrantedForActiveSession(capability)) return true
-                }
+            val osReadyNow = capability.androidPermKind == AndroidPermKind.NONE ||
+                hasSystemPermission(context, capability)
+            if (osReadyNow) {
+                if (capability.defaultPolicy == PermissionPolicy.ALLOW_ALWAYS) return true
+                if (isGrantedForActiveSession(capability)) return true
             }
             val req = BridgeApprovalRequest(
                 capability = capability,
@@ -707,18 +684,28 @@ object AiPermissionManager {
             try {
                 val responded = req.latch.await(60, TimeUnit.SECONDS)
                 if (!responded) return false
-                return when (req.decision.get()) {
+                val allowed = when (req.decision.get()) {
                     ApprovalDecision.ALLOW_ONCE -> true
                     ApprovalDecision.ALLOW_SESSION -> {
                         grantForActiveSession(capability)
                         true
                     }
                     ApprovalDecision.ALLOW_ALWAYS -> {
-                        setPolicy(context, capability, PermissionPolicy.ALLOW_ALWAYS)
+                        // Legacy decision value: keep approvals scoped to the live/session flow.
+                        grantForActiveSession(capability)
                         true
                     }
                     else -> false
                 }
+                if (!allowed) return false
+                // Never let an OS permission-less capability slip through.
+                if (capability.androidPermKind != AndroidPermKind.NONE &&
+                    !hasSystemPermission(context, capability)
+                ) {
+                    syncWithSystemPermissions(context)
+                    return false
+                }
+                return true
             } finally {
                 if (_pendingRequest.value?.id == req.id) {
                     _pendingRequest.value = null

@@ -53,7 +53,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Loopback-only (127.0.0.1) HTTP bridge allowing Debian proot CLI tools to interact natively
- * with Android capabilities, strictly gated by [AiPermissionManager] (Deny / Ask / Allow Always).
+ * with Android capabilities, strictly gated by [AiPermissionManager] through live on-demand
+ * approval cards and Android OS permission checks.
  */
 class StandaloneBridgeServer(private val context: Context) {
 
@@ -231,14 +232,14 @@ class StandaloneBridgeServer(private val context: Context) {
             if (capability.androidPermKind != AndroidPermKind.NONE &&
                 !AiPermissionManager.hasSystemPermission(context, capability)
             ) {
-                writeResponse(s, 412, "Android OS permission for '${capability.title}' is not granted yet. Open OpenCode Settings > AI Permissions to grant it.")
+                writeResponse(s, 412, "Android OS permission for '${capability.title}' is not granted yet. Ask the user to allow it from the in-app approval prompt, then retry.")
             } else {
-                writeResponse(s, 403, "Permission denied by user for '${capability.title}'. Enable it in OpenCode Settings > AI Permissions.")
+                writeResponse(s, 403, "Permission not granted for '${capability.title}' (user chose Not now, or the approval prompt timed out).")
             }
             return false
         }
         if (requireSystemPerm && !AiPermissionManager.hasSystemPermission(context, capability)) {
-            writeResponse(s, 412, "Android OS permission for '${capability.title}' is not granted yet. Open OpenCode Settings > AI Permissions to grant it.")
+            writeResponse(s, 412, "Android OS permission for '${capability.title}' is not granted yet. Ask the user to allow it from the in-app approval prompt, then retry.")
             return false
         }
         return true

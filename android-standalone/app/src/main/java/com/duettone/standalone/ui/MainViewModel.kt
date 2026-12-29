@@ -1429,11 +1429,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setupStandaloneStorage() {
         viewModelScope.launch(Dispatchers.IO) {
             standaloneRuntime.setupStorageSymlinks()
+            val app = getApplication<Application>()
+            val hasAccess = standaloneRuntime.hasAllFilesAccess()
+            val wasEnabled = com.duettone.standalone.data.AiPermissionManager.isSdcardEnabled(app)
+            if (hasAccess) {
+                com.duettone.standalone.data.AiPermissionManager.setPolicy(
+                    app,
+                    com.duettone.standalone.data.AiCapability.STORAGE_SDCARD,
+                    com.duettone.standalone.data.PermissionPolicy.ALLOW_ALWAYS,
+                )
+            }
             val env = standaloneRuntime.inspectStatus()
             _state.update {
                 it.copy(
                     standaloneEnv = env,
-                    toastMessage = "~/storage linked to /sdcard",
+                    toastMessage = when {
+                        !hasAccess -> "Grant All Files Access, then tap Link Storage again"
+                        !wasEnabled -> "Storage linked — restart engine to mount /sdcard"
+                        else -> "~/storage linked to /sdcard"
+                    },
                 )
             }
         }

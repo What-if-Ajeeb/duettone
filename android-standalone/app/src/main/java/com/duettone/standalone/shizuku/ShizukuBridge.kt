@@ -136,7 +136,7 @@ object ShizukuBridge {
             return Result.failure(IllegalStateException("Shizuku service is not running. Start Shizuku or Shizuku+ first."))
         }
         if (!hasPermission()) {
-            return Result.failure(SecurityException("Shizuku permission is not granted for OpenCode. Grant it in Settings > AI Permissions."))
+            return Result.failure(SecurityException("Shizuku permission is not granted for OpenCode. Approve the in-app Shizuku request card to grant it."))
         }
 
         synchronized(execLock) {

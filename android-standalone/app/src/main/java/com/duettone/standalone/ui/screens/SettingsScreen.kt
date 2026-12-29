@@ -118,7 +118,6 @@ import com.duettone.standalone.ui.theme.claudeSwitchColors
 private enum class SettingsSubPage(val title: String) {
     VOICE("Voice & Speech"),
     DEBIAN("Debian Environment"),
-    AI_PERMISSIONS("AI & Android Permissions"),
     MEMORY("Memory & Automation"),
     PROVIDERS("Providers & Advanced"),
     APPEARANCE("Appearance & Feedback"),
@@ -166,11 +165,9 @@ fun SettingsScreen(
     var addingServer by remember { mutableStateOf(false) }
     var showLocalEnvModal by remember { mutableStateOf(false) }
     var confirmRemoveEnv by remember { mutableStateOf(false) }
-    var showAiPermissions by remember { mutableStateOf(false) }
     var showAiPromptEditor by remember { mutableStateOf(false) }
     var phantomInfo by remember { mutableStateOf(com.duettone.standalone.data.PhantomProcessHelper.inspect(ctx)) }
     var showPhantomGuide by remember { mutableStateOf(false) }
-    val aiPolicies by com.duettone.standalone.data.AiPermissionManager.policies.collectAsStateWithLifecycle()
     var selectedBundleIds by remember {
         mutableStateOf(
             com.duettone.standalone.data.StandaloneRuntime.DEFAULT_PACKAGE_BUNDLES
@@ -664,12 +661,6 @@ fun SettingsScreen(
                                     title = "Voice & Speech",
                                     subtitle = voiceSub,
                                     onClick = { activeSubPage = SettingsSubPage.VOICE },
-                                )
-                                HorizontalDivider(color = colors.outline.copy(alpha = 0.35f), modifier = Modifier.padding(horizontal = 16.dp))
-                                SettingsHubRow(
-                                    title = "AI & Android Permissions",
-                                    subtitle = "Android Bridge access & custom prompt",
-                                    onClick = { activeSubPage = SettingsSubPage.AI_PERMISSIONS },
                                 )
                                 HorizontalDivider(color = colors.outline.copy(alpha = 0.35f), modifier = Modifier.padding(horizontal = 16.dp))
                                 val memHubSub = buildString {
@@ -1942,13 +1933,6 @@ fun SettingsScreen(
                                 }
                             }
                         } // end DEBIAN
-
-                        // ── AI Permissions & Global Instructions (flat M3 list, no duplicate title card) ──
-                        if (page == SettingsSubPage.AI_PERMISSIONS) {
-                            AiPermissionsInlineContent(
-                                onRestartEngine = { vm.startTermuxServer() },
-                            )
-                        } // end AI_PERMISSIONS
 
                         // ── Voice & Speech (Gemini STT + Gemini/Edge TTS) ──
                         if (page == SettingsSubPage.VOICE) {
@@ -3304,13 +3288,6 @@ fun SettingsScreen(
                     Text("Cancel")
                 }
             },
-        )
-    }
-
-    if (showAiPermissions) {
-        AiPermissionsModal(
-            onDismiss = { showAiPermissions = false },
-            onRestartEngine = { vm.startTermuxServer() },
         )
     }
 

@@ -189,7 +189,7 @@ class StandaloneRuntime(private val context: Context) {
             isBootstrapped = boot,
             isOpenCodeInstalled = oc,
             openCodeVersion = ver,
-            isStorageLinked = isStorageLinked(),
+            isStorageLinked = isStorageLinked() && AiPermissionManager.isSdcardEnabled(context),
             hasAllFilesAccess = hasAllFilesAccess(),
             diskUsageMb = sizeMb,
         )
@@ -1323,20 +1323,16 @@ esac
         AiPermissionManager.syncWithSystemPermissions(context, syncAgents = false)
         val sdcardOn = AiPermissionManager.isSdcardEnabled(context)
         val shizukuEnabled = AiPermissionManager.isCapabilityAvailable(context, AiCapability.SHIZUKU_SHELL) &&
-            AiPermissionManager.getPolicy(context, AiCapability.SHIZUKU_SHELL) != PermissionPolicy.DENY
-        val enabledLines = AiCapability.entries
+            AiPermissionManager.hasSystemPermission(context, AiCapability.SHIZUKU_SHELL)
+        val availableLines = AiCapability.entries
             .filter { !it.isToggleOnly && AiPermissionManager.isCapabilityAvailable(context, it) }
-            .mapNotNull { cap ->
+            .map { cap ->
                 val osNote = if (cap.androidPermKind != AndroidPermKind.NONE &&
                     !AiPermissionManager.hasSystemPermission(context, cap)
                 ) {
-                    " [Android OS permission not granted — bridge will deny until granted]"
+                    " [Android OS permission not granted yet — the app will ask the user to allow it]"
                 } else ""
-                when (AiPermissionManager.getPolicy(context, cap)) {
-                    PermissionPolicy.ALLOW_ALWAYS -> "  - `${cap.cliHint}` — ${cap.title} (Allowed)$osNote"
-                    PermissionPolicy.ASK -> "  - `${cap.cliHint}` — ${cap.title} (Will prompt user for approval)$osNote"
-                    PermissionPolicy.DENY -> null
-                }
+                "  - `${cap.cliHint}` — ${cap.title} (asks the user for live approval when needed)$osNote"
             }
         return buildString {
             appendLine("<!-- OPENCODE-ANDROID-MANAGED-START -->")
@@ -1348,13 +1344,13 @@ esac
             if (sdcardOn) {
                 appendLine("- **Android Storage**: Enabled — `/sdcard` is mounted (and `/root` is also visible in the Android Files app under `OpenCode`).")
             } else {
-                appendLine("- **Android Storage**: Sandboxed — `/sdcard` is currently DISABLED in OpenCode Settings > AI Permissions. Work inside `/root` only.")
+                appendLine("- **Android Storage**: Sandboxed — `/sdcard` is not mounted. Work inside `/root` only; if the user wants shared storage, ask them to use Settings → Debian Environment → Link Storage (/sdcard).")
             }
-            if (enabledLines.isNotEmpty()) {
-                appendLine("- **Android Bridge CLI Commands** (user-controlled permissions):")
-                enabledLines.forEach { appendLine(it) }
+            if (availableLines.isNotEmpty()) {
+                appendLine("- **Android Bridge CLI Commands** (live approval card appears when the user's approval is needed; some actions also prompt for an Android OS permission first):")
+                availableLines.forEach { appendLine(it) }
             } else {
-                appendLine("- **Android Bridge CLI Commands**: All Android bridge permissions are currently denied in Settings > AI Permissions.")
+                appendLine("- **Android Bridge CLI Commands**: None available in this environment.")
             }
             if (shizukuEnabled) {
                 appendLine("- **Shizuku Privileged Shell Rules (`android-shizuku`)**:")

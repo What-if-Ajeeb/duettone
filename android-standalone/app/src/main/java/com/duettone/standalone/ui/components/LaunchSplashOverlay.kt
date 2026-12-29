@@ -136,7 +136,7 @@ fun LaunchSplashOverlay(
                     )
                 }
 
-                // Rounded adaptive app icon tile
+                // Rounded new DuetTone app icon illustration
                 Box(
                     modifier = Modifier
                         .size(86.dp)
@@ -145,12 +145,11 @@ fun LaunchSplashOverlay(
                             scaleY = iconScale.value
                             alpha = iconAlpha.value
                         }
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xFF191919)),
+                        .clip(RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                        painter = painterResource(id = R.drawable.ic_splash_logo),
                         contentDescription = "DuetTone",
                         modifier = Modifier.size(86.dp),
                     )

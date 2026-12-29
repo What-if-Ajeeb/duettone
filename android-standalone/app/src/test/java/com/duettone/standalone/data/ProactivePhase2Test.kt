@@ -280,7 +280,7 @@ class ProactivePhase2Test {
 
     @Test
     fun normalizeOnLoadPrunesAndMigratesPhase2State() {
-        val now = 5_000_000L
+        val now = 1_800_000_000_000L
         val oldSignal = ProactiveSignal(
             id = "old-sig",
             source = "notification",

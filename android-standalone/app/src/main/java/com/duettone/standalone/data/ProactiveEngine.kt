@@ -863,24 +863,32 @@ object ProactiveEngine {
     }
 
     fun extractSearchQuery(summary: String): String {
-        var q = summary.trim().trim('"', '\'', '`').trim()
+        var q = summary.trim()
         val prefixes = listOf(
             "search files for ",
+            "search files for",
             "search for ",
+            "search for",
             "search files ",
+            "search files",
             "search ",
             "find files for ",
+            "find files for",
             "find file ",
+            "find file",
             "find ",
             "look for ",
+            "look for",
         )
         var changed = true
         while (changed) {
             changed = false
+            q = q.trim('"', '\'', '`', ' ')
             for (prefix in prefixes) {
                 if (q.startsWith(prefix, ignoreCase = true)) {
-                    q = q.substring(prefix.length).trim()
+                    q = q.substring(prefix.length)
                     changed = true
+                    break
                 }
             }
         }

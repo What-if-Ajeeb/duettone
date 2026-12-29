@@ -682,7 +682,7 @@ private fun AiPermissionsCore(
             title = { Text("Reset AI Permissions?") },
             text = {
                 Text(
-                    text = "This resets all AI bridge permissions to safe defaults (Medium Risk → Ask, High Risk → Deny, /sdcard → Off) and updates AGENTS.md.",
+                    text = "This resets all AI bridge permissions to safe defaults (sensitive actions require approval, /sdcard → Off) and updates AGENTS.md.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )

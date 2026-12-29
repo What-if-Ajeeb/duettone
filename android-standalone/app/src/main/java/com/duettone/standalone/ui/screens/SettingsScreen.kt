@@ -3295,10 +3295,10 @@ fun SettingsScreen(
             containerColor = colors.surface,
             titleContentColor = colors.onSurface,
             textContentColor = colors.onSurfaceVariant,
-            title = { Text("Remove local environment?") },
+            title = { Text("Remove Debian environment?") },
             text = {
                 Text(
-                    text = "This stops the built-in OpenCode server and deletes the internal Termux rootfs and home files. You can reinstall anytime.",
+                    text = "This stops the built-in OpenCode server and permanently deletes the Debian Linux environment stored inside DuetTone's private app storage (installed packages, home files, and chat data kept inside it). Your phone's shared storage (/sdcard) is NOT deleted. You can reinstall the environment anytime. To uninstall the app itself, use Android Settings → Apps.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )

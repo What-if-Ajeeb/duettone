@@ -353,6 +353,22 @@ enum class AiCapability(
         onboardingTitle = "Allow Shizuku Privileged Shell?",
         onboardingMessage = "Grant Shizuku permission so AI can run privileged ADB/Root shell commands via Shizuku or Shizuku+ when you approve them. Keep policy on 'Ask' so every command requires your confirmation.",
     ),
+    MEMORY_MANAGE(
+        id = "memory_manage",
+        title = "Persistent Memory Access",
+        description = "Read, save, patch, or delete persistent AI memory notes (USER.md, MEMORY.md, and topics).",
+        cliHint = "opencode-memory view|search|save|patch|remove|delete",
+        risk = PermissionRisk.HIGH,
+        defaultPolicy = PermissionPolicy.ASK,
+    ),
+    AUTOMATION_CONTROL(
+        id = "automation_control",
+        title = "Scheduled Tasks & Proactive Control",
+        description = "Create or delete reminders and scheduled agent tasks, edit HEARTBEAT.md, and inspect or emit proactive signals.",
+        cliHint = "opencode-cron, opencode-heartbeat, opencode-signal",
+        risk = PermissionRisk.HIGH,
+        defaultPolicy = PermissionPolicy.ASK,
+    ),
 }
 
 enum class ApprovalDecision {
@@ -388,7 +404,7 @@ object AiPermissionManager {
     private val _defaultTtsLang = MutableStateFlow("")
     val defaultTtsLang: StateFlow<String> = _defaultTtsLang.asStateFlow()
 
-    // In-memory session-scoped grants (keyed by active root session ID; cleared on new chat / restart)
+    // In-memory session-scoped grants (keyed by active root session ID; cleared on session delete / restart)
     @Volatile
     private var activeSessionId: String? = null
     private val sessionGrants = java.util.concurrent.ConcurrentHashMap<String, MutableSet<AiCapability>>()
@@ -406,7 +422,9 @@ object AiPermissionManager {
     }
 
     fun grantForActiveSession(capability: AiCapability) {
-        val sid = activeSessionId ?: "__ephemeral__"
+        // Without an active session there is nothing to scope the grant to;
+        // the current request is still allowed once, and future calls re-ask.
+        val sid = activeSessionId ?: return
         val set = sessionGrants.getOrPut(sid) {
             java.util.Collections.synchronizedSet(mutableSetOf())
         }
@@ -422,33 +440,30 @@ object AiPermissionManager {
     }
 
     /**
-     * Reconciles stored AI policies with real Android OS permission state.
-     * If a user revoked a system permission (Contacts, SMS, Location, Storage, Notification Access, Shizuku, etc.),
-     * its effective AI policy is synced to DENY so the UI and AGENTS.md always reflect the true OS state.
+     * Reconciles in-memory session grants with real Android OS permission state.
+     *
+     * Stored user policies are intentionally preserved: an OS permission can be
+     * temporarily unavailable (e.g. Shizuku service restarting, notification
+     * listener rebinding, or a first-launch permission prompt still pending).
+     * Rewriting the stored policy to DENY in those cases silently destroyed the
+     * user's chosen Allowed/Ask setting. Effective enforcement still checks
+     * [hasSystemPermission] on every bridge request, and the UI shows a warning
+     * whenever an OS permission is missing.
      */
     fun syncWithSystemPermissions(context: Context, syncAgents: Boolean = true) {
         init(context)
         val appCtx = context.applicationContext
-        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentMap = _policies.value.toMutableMap()
-        var changed = false
-        val editor = prefs.edit()
+        var grantsChanged = false
         for (cap in AiCapability.entries) {
             if (cap.androidPermKind == AndroidPermKind.NONE) continue
-            val policy = currentMap[cap] ?: cap.defaultPolicy
-            if (policy != PermissionPolicy.DENY && !hasSystemPermission(appCtx, cap)) {
-                currentMap[cap] = PermissionPolicy.DENY
-                editor.putString(cap.id, PermissionPolicy.DENY.key)
-                sessionGrants.values.forEach { it.remove(cap) }
-                changed = true
+            if (!hasSystemPermission(appCtx, cap)) {
+                sessionGrants.values.forEach { set ->
+                    if (set.remove(cap)) grantsChanged = true
+                }
             }
         }
-        if (changed) {
-            editor.apply()
-            _policies.value = currentMap
-            if (syncAgents) {
-                runCatching { StandaloneRuntime(appCtx).syncManagedAgentsSection() }
-            }
+        if (grantsChanged && syncAgents) {
+            runCatching { StandaloneRuntime(appCtx).syncManagedAgentsSection() }
         }
     }
 

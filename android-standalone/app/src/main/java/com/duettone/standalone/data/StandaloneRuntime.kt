@@ -1327,9 +1327,14 @@ esac
         val enabledLines = AiCapability.entries
             .filter { !it.isToggleOnly && AiPermissionManager.isCapabilityAvailable(context, it) }
             .mapNotNull { cap ->
+                val osNote = if (cap.androidPermKind != AndroidPermKind.NONE &&
+                    !AiPermissionManager.hasSystemPermission(context, cap)
+                ) {
+                    " [Android OS permission not granted — bridge will deny until granted]"
+                } else ""
                 when (AiPermissionManager.getPolicy(context, cap)) {
-                    PermissionPolicy.ALLOW_ALWAYS -> "  - `${cap.cliHint}` — ${cap.title} (Allowed)"
-                    PermissionPolicy.ASK -> "  - `${cap.cliHint}` — ${cap.title} (Will prompt user for approval)"
+                    PermissionPolicy.ALLOW_ALWAYS -> "  - `${cap.cliHint}` — ${cap.title} (Allowed)$osNote"
+                    PermissionPolicy.ASK -> "  - `${cap.cliHint}` — ${cap.title} (Will prompt user for approval)$osNote"
                     PermissionPolicy.DENY -> null
                 }
             }

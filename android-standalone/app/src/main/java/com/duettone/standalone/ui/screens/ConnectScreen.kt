@@ -70,6 +70,7 @@ import com.duettone.standalone.data.OAuthAttemptState
 import com.duettone.standalone.ui.AppScreen
 import com.duettone.standalone.ui.AppUiState
 import com.duettone.standalone.ui.MainViewModel
+import com.duettone.standalone.ui.components.ClaudeTopBar
 import com.duettone.standalone.ui.theme.CoralError
 import com.duettone.standalone.ui.theme.EmeraldOk
 import com.duettone.standalone.ui.theme.MonoFontFamily
@@ -122,29 +123,27 @@ fun ConnectScreen(
         vm.navigateBack()
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding(),
+    com.duettone.standalone.ui.components.DuetCenteredPage(
+        modifier = Modifier.statusBarsPadding(),
+        maxWidth = 900.dp,
     ) {
         // Top Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            CircularChromeButton(onClick = { vm.navigateBack() }) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.onSurface, modifier = Modifier.size(20.dp))
-            }
-            Text("Connect Providers", style = MaterialTheme.typography.titleMedium, color = colors.onBackground)
-            com.duettone.standalone.ui.components.RefreshingChromeButton(
-                isRefreshing = state.isRefreshingSettings,
-                onClick = { vm.refreshOpenCodeSettings() },
-            )
-        }
+        ClaudeTopBar(
+            title = "Connect Providers",
+            subtitle = "${state.integrations.size} provider${if (state.integrations.size == 1) "" else "s"}",
+            leadingIcon = Icons.Rounded.Key,
+            navigationIcon = {
+                CircularChromeButton(onClick = { vm.navigateBack() }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = colors.onSurface, modifier = Modifier.size(20.dp))
+                }
+            },
+            actions = {
+                com.duettone.standalone.ui.components.RefreshingChromeButton(
+                    isRefreshing = state.isRefreshingSettings,
+                    onClick = { vm.refreshOpenCodeSettings() },
+                )
+            },
+        )
 
         // Main Surface
         Surface(

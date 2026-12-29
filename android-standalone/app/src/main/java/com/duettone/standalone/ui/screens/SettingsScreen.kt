@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -106,6 +107,8 @@ import com.duettone.standalone.ui.AppScreen
 import com.duettone.standalone.ui.AppUiState
 import com.duettone.standalone.ui.ConnectionState
 import com.duettone.standalone.ui.MainViewModel
+import com.duettone.standalone.ui.components.ClaudeTopBar
+import com.duettone.standalone.ui.components.ClaudeTopBarButton
 import com.duettone.standalone.ui.theme.AmberWarn
 import com.duettone.standalone.ui.theme.CoralError
 import com.duettone.standalone.ui.theme.EmeraldOk
@@ -221,11 +224,9 @@ fun SettingsScreen(
     }
     val activeServer = state.settings.activeServer
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding(),
+    com.duettone.standalone.ui.components.DuetCenteredPage(
+        modifier = Modifier.statusBarsPadding(),
+        maxWidth = 900.dp,
     ) {
         AnimatedContent(
             targetState = activeSubPage,
@@ -236,46 +237,31 @@ fun SettingsScreen(
             },
             label = "settings_header_shared_axis",
         ) { headerPage ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = if (headerPage != null) 8.dp else 20.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
+            ClaudeTopBar(
+                title = headerPage?.title ?: "Settings",
+                subtitle = if (headerPage == null) "Preferences & connections" else "Settings",
+                leadingIcon = Icons.Rounded.Settings,
+                navigationIcon = {
                     if (headerPage != null) {
-                        IconButton(onClick = { activeSubPage = null }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back to Settings",
-                                tint = colors.onBackground,
-                            )
-                        }
+                        ClaudeTopBarButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back to Settings",
+                            onClick = { activeSubPage = null },
+                        )
                     }
-                    Text(
-                        text = headerPage?.title ?: "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (headerPage == null) {
-                    com.duettone.standalone.ui.components.RefreshingChromeButton(
-                        isRefreshing = state.isRefreshingSettings,
-                        onClick = {
-                            vm.refreshOpenCodeSettings()
-                            vm.probeAllServers()
-                        },
-                    )
-                }
-            }
+                },
+                actions = {
+                    if (headerPage == null) {
+                        com.duettone.standalone.ui.components.RefreshingChromeButton(
+                            isRefreshing = state.isRefreshingSettings,
+                            onClick = {
+                                vm.refreshOpenCodeSettings()
+                                vm.probeAllServers()
+                            },
+                        )
+                    }
+                },
+            )
         }
 
         Surface(
@@ -1340,6 +1326,11 @@ fun SettingsScreen(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
+                                    Text(
+                                        "Phase 2: digest sent ${proactiveMetrics.digestSent} · approvals ${proactiveMetrics.approvalsApproved} approved / ${proactiveMetrics.approvalsDenied} denied · tool runs ${proactiveMetrics.toolExecutions} · signals ${proactiveMetrics.signalsIngested}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
                                     if (proactiveMetrics.lastFailureReason.isNotBlank()) {
                                         Text(
                                             "Last fallback: ${proactiveMetrics.lastFailureReason}",
@@ -1412,6 +1403,297 @@ fun SettingsScreen(
                                     shape = RoundedCornerShape(12.dp),
                                 ) {
                                     Text("Run now")
+                                }
+                            }
+                        }
+                        SectionCard("Proactive Signals, Digest & Approvals") {
+                            val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                            var notifAccessGranted by remember {
+                                mutableStateOf(
+                                    com.duettone.standalone.data.StandaloneNotificationListener.isPermissionGranted(ctx)
+                                )
+                            }
+                            DisposableEffect(lifecycleOwner) {
+                                val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                                    if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                                        notifAccessGranted = com.duettone.standalone.data.StandaloneNotificationListener.isPermissionGranted(ctx)
+                                    }
+                                }
+                                lifecycleOwner.lifecycle.addObserver(obs)
+                                onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        "Notification ingestion",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                    )
+                                    Text(
+                                        "Capture posted notifications into the local proactive signal inbox (bounded, no auto-replies).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        if (notifAccessGranted) "Notification access: granted" else "Notification access: not granted",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (notifAccessGranted) colors.primary else colors.onSurfaceVariant,
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Switch(
+                                    checked = proactiveState.notificationIngestionEnabled,
+                                    onCheckedChange = { checked ->
+                                        com.duettone.standalone.data.ProactiveManager.setNotificationIngestionEnabled(ctx, checked)
+                                        if (checked && !notifAccessGranted) {
+                                            runCatching {
+                                                ctx.startActivity(
+                                                    com.duettone.standalone.data.AiPermissionManager.buildSpecialSettingsIntent(
+                                                        ctx,
+                                                        com.duettone.standalone.data.AiCapability.NOTIFICATIONS_READ,
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    },
+                                    colors = claudeSwitchColors(),
+                                )
+                            }
+                            if (!notifAccessGranted) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            ctx.startActivity(
+                                                com.duettone.standalone.data.AiPermissionManager.buildSpecialSettingsIntent(
+                                                    ctx,
+                                                    com.duettone.standalone.data.AiCapability.NOTIFICATIONS_READ,
+                                                )
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                ) {
+                                    Text("Open Notification Access")
+                                }
+                            }
+                            HorizontalDivider(color = colors.outline.copy(alpha = 0.4f))
+                            Text(
+                                "Digest queue (${proactiveState.digestQueue.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                            if (proactiveState.digestQueue.isEmpty()) {
+                                Text(
+                                    "No queued digest items.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = { com.duettone.standalone.data.ProactiveManager.sendDigestNow(ctx) },
+                                        shape = RoundedCornerShape(12.dp),
+                                    ) {
+                                        Text("Send digest now")
+                                    }
+                                    TextButton(
+                                        onClick = { com.duettone.standalone.data.ProactiveManager.clearDigest(ctx) },
+                                    ) {
+                                        Text("Clear queue", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                proactiveState.digestQueue.takeLast(5).reversed().forEach { item ->
+                                    Surface(
+                                        color = colors.background,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, colors.outline, RoundedCornerShape(12.dp)),
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                item.title,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = colors.onSurface,
+                                            )
+                                            if (item.message.isNotBlank() && item.message != item.title) {
+                                                Text(
+                                                    item.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text(
+                                                    com.duettone.standalone.data.DeviceTimeHelper.formatDateTime(ctx, item.createdAtMs),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                )
+                                                TextButton(
+                                                    onClick = {
+                                                        com.duettone.standalone.data.ProactiveManager.removeDigestItem(ctx, item.id)
+                                                    },
+                                                ) {
+                                                    Text("Remove", style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = colors.outline.copy(alpha = 0.4f))
+                            val pendingApprovals = proactiveState.approvals.filter {
+                                it.status == com.duettone.standalone.data.ProactiveApprovalStatus.PENDING
+                            }
+                            Text(
+                                "Approval cards (${pendingApprovals.size} pending)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                            if (pendingApprovals.isEmpty()) {
+                                Text(
+                                    "No pending approvals. Safe read-only tool proposals from the proactive engine wait here for Approve or Deny.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                            pendingApprovals.forEach { approval ->
+                                Surface(
+                                    color = colors.background,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.dp, colors.outline, RoundedCornerShape(14.dp)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            approval.summary,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onSurface,
+                                        )
+                                        if (approval.reason.isNotBlank()) {
+                                            Text(
+                                                "Reason: ${approval.reason}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        approval.actions.forEach { action ->
+                                            Text(
+                                                "• ${action.tool}: ${action.summary}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    com.duettone.standalone.data.ProactiveManager.approveApproval(ctx, approval.id)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                            ) {
+                                                Text("Approve")
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    com.duettone.standalone.data.ProactiveManager.denyApproval(ctx, approval.id)
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                            ) {
+                                                Text("Deny")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            val decidedApprovals = proactiveState.approvals
+                                .filter { it.status != com.duettone.standalone.data.ProactiveApprovalStatus.PENDING }
+                                .takeLast(3)
+                            if (decidedApprovals.isNotEmpty()) {
+                                Text(
+                                    "Recent decisions",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                )
+                                decidedApprovals.forEach { approval ->
+                                    Text(
+                                        "${approval.status.name} · ${approval.summary.take(60)} — ${approval.result.replace('\n', ' ').take(140)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        com.duettone.standalone.data.ProactiveManager.clearDecidedApprovals(ctx)
+                                    },
+                                ) {
+                                    Text("Clear decided", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            HorizontalDivider(color = colors.outline.copy(alpha = 0.4f))
+                            Text(
+                                "Signal inbox (${proactiveState.signalInbox.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface,
+                            )
+                            if (proactiveState.signalInbox.isEmpty()) {
+                                Text(
+                                    "No signals yet. Use `opencode-signal <title> [message]` or enable notification ingestion.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            } else {
+                                proactiveState.signalInbox.takeLast(4).reversed().forEach { signal ->
+                                    val src = if (signal.appPackage.isNotBlank()) {
+                                        "${signal.source}/${signal.appPackage}"
+                                    } else {
+                                        signal.source
+                                    }
+                                    Text(
+                                        "[$src] ${signal.title}${if (signal.text.isNotBlank()) ": ${signal.text}" else ""}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { com.duettone.standalone.data.ProactiveManager.clearSignals(ctx) },
+                                ) {
+                                    Text("Clear signals", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -2999,10 +3281,10 @@ fun SettingsScreen(
             containerColor = colors.surface,
             titleContentColor = colors.onSurface,
             textContentColor = colors.onSurfaceVariant,
-            title = { Text("Remove local environment?") },
+            title = { Text("Remove Debian environment?") },
             text = {
                 Text(
-                    text = "This stops the built-in OpenCode server and deletes the internal Termux rootfs and home files. You can reinstall anytime.",
+                    text = "This stops the built-in OpenCode server and permanently deletes the Debian Linux environment stored inside DuetTone's private app storage (installed packages, home files, and chat data kept inside it). Your phone's shared storage (/sdcard) is NOT deleted. You can reinstall the environment anytime. To uninstall the app itself, use Android Settings → Apps.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )

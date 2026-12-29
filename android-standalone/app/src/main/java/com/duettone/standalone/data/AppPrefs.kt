@@ -79,7 +79,7 @@ data class UserSettings(
     val autoStartTermux: Boolean = true,
     val allowLanAccess: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val colorTheme: ColorTheme = ColorTheme.OPENCODE,
+    val colorTheme: ColorTheme = ColorTheme.CLAUDE,
     val showReasoning: Boolean = true,
     val soundFeedback: Boolean = true,
     val hapticFeedback: Boolean = true,
@@ -203,7 +203,7 @@ class AppPrefs(private val context: Context) {
         }
         val resolvedColor = p[Keys.COLOR_THEME]?.let { raw ->
             runCatching { ColorTheme.valueOf(raw) }.getOrNull()
-        } ?: ColorTheme.OPENCODE
+        } ?: ColorTheme.CLAUDE
         UserSettings(
             serverUrl = active.url,
             serverPort = extractPortFromUrl(active.url),

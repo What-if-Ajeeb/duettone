@@ -51,6 +51,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -175,6 +176,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -192,6 +194,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -203,6 +206,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.duettone.standalone.R
 import com.duettone.standalone.data.ChatMessage
 import com.duettone.standalone.data.ChatPart
 import com.duettone.standalone.data.HeroGreeting
@@ -217,6 +221,9 @@ import com.duettone.standalone.ui.SetupStep
 import com.duettone.standalone.ui.components.ClaudeTopBar
 import com.duettone.standalone.ui.components.ClaudeTopBarButton
 import com.duettone.standalone.ui.components.DiffViewMode
+import com.duettone.standalone.ui.components.DuetCenteredPage
+import com.duettone.standalone.ui.components.DuetChatMaxWidth
+import com.duettone.standalone.ui.components.rememberDuetExpandedLayout
 import com.duettone.standalone.ui.components.MarkdownText
 import com.duettone.standalone.ui.components.OpenCodeDiffView
 import com.duettone.standalone.ui.components.VoiceInputController
@@ -291,6 +298,7 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val colors = MaterialTheme.colorScheme
+    val isExpandedLayout = rememberDuetExpandedLayout()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -958,12 +966,11 @@ fun ChatScreen(
             ?: "Build"
     }
 
-    Column(
+    DuetCenteredPage(
         modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
             .statusBarsPadding()
             .imePadding(),
+        maxWidth = DuetChatMaxWidth,
     ) {
         ClaudeTopBar(
             title = state.currentSession?.title?.ifBlank { "New Chat" } ?: "New Chat",
@@ -981,7 +988,7 @@ fun ChatScreen(
                         onClick = { vm.returnToParentSession() },
                         iconSize = 21.dp,
                     )
-                } else {
+                } else if (!isExpandedLayout) {
                     ClaudeTopBarButton(
                         icon = Icons.Rounded.Menu,
                         contentDescription = "Sessions",
@@ -1133,7 +1140,11 @@ fun ChatScreen(
         // Main Claude Rounded-Top Surface Sheet (flows seamlessly all the way to bottom edge)
         Surface(
             color = colors.surface,
-            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+            shape = if (isExpandedLayout) {
+                RoundedCornerShape(0.dp)
+            } else {
+                RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -2911,10 +2922,15 @@ fun ChatScreen(
                 }
 
                 // Claude-Style Unified 2-Row Rounded Composer Card (with inline Image Paste + File Previews!)
+                val composerBorderColor by animateColorAsState(
+                    targetValue = if (isComposerFocused) colors.primary.copy(alpha = 0.55f) else colors.outline,
+                    animationSpec = tween(160),
+                    label = "composer_border",
+                )
                 Surface(
                     color = colors.surfaceVariant,
-                    shape = RoundedCornerShape(26.dp),
-                    shadowElevation = 2.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    shadowElevation = 1.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
@@ -2923,7 +2939,7 @@ fun ChatScreen(
                             top = 6.dp,
                             bottom = 8.dp,
                         )
-                        .border(1.dp, colors.outline, RoundedCornerShape(26.dp)),
+                        .border(1.dp, composerBorderColor, RoundedCornerShape(28.dp)),
                 ) {
                     Column(
                         modifier = Modifier
@@ -4085,62 +4101,96 @@ fun ClaudeBottomNavBar(
     onNavigate: (AppScreen) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Row(
+    data class NavTab(
+        val screen: AppScreen,
+        val icon: androidx.compose.ui.graphics.vector.ImageVector,
+        val desc: String,
+    )
+    val tabs = listOf(
+        NavTab(AppScreen.CHAT, Icons.Rounded.ChatBubbleOutline, "Chat"),
+        NavTab(AppScreen.MCPS, Icons.Rounded.Extension, "Connectors"),
+        NavTab(AppScreen.SKILLS, Icons.Rounded.AutoAwesome, "Skills"),
+        NavTab(AppScreen.TERMINAL, Icons.Rounded.Terminal, "Terminal"),
+        NavTab(AppScreen.SETTINGS, Icons.Rounded.Settings, "Settings"),
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surface)
+            .background(Color.Transparent)
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        data class NavTab(val screen: AppScreen, val icon: androidx.compose.ui.graphics.vector.ImageVector, val desc: String)
-        val tabs = listOf(
-            NavTab(AppScreen.CHAT, Icons.Rounded.ChatBubbleOutline, "Chat"),
-            NavTab(AppScreen.MCPS, Icons.Rounded.Extension, "Connectors"),
-            NavTab(AppScreen.SKILLS, Icons.Rounded.AutoAwesome, "Skills"),
-            NavTab(AppScreen.TERMINAL, Icons.Rounded.Terminal, "Terminal"),
-            NavTab(AppScreen.SETTINGS, Icons.Rounded.Settings, "Settings"),
-        )
-        tabs.forEach { tab ->
-            val active = tab.screen == current
-            val pillBg by androidx.compose.animation.animateColorAsState(
-                targetValue = if (active) colors.secondaryContainer else Color.Transparent,
-                animationSpec = tween(150, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                label = "nav_pill_bg",
-            )
-            val iconTint by androidx.compose.animation.animateColorAsState(
-                targetValue = if (active) colors.onSurface else colors.onSurfaceVariant,
-                animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-                label = "nav_icon_tint",
-            )
-            val iconScale by androidx.compose.animation.core.animateFloatAsState(
-                targetValue = if (active) 1.04f else 0.94f,
-                animationSpec = androidx.compose.animation.core.spring(
-                    dampingRatio = 0.72f,
-                    stiffness = 480f,
-                ),
-                label = "nav_icon_scale",
-            )
-            Box(
+        Surface(
+            color = colors.surfaceVariant,
+            shape = RoundedCornerShape(30.dp),
+            border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.9f)),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(),
+        ) {
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(pillBg)
-                    .clickable { onNavigate(tab.screen) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = tab.icon,
-                    contentDescription = tab.desc,
-                    tint = iconTint,
-                    modifier = Modifier
-                        .size(23.dp)
-                        .graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        },
-                )
+                tabs.forEach { tab ->
+                    val active = tab.screen == current
+                    val pillBg by animateColorAsState(
+                        targetValue = if (active) colors.primaryContainer else Color.Transparent,
+                        animationSpec = tween(160, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "nav_pill_bg",
+                    )
+                    val tint by animateColorAsState(
+                        targetValue = if (active) colors.primary else colors.onSurfaceVariant,
+                        animationSpec = tween(180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        label = "nav_icon_tint",
+                    )
+                    val iconScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (active) 1.04f else 0.94f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = 0.72f,
+                            stiffness = 480f,
+                        ),
+                        label = "nav_icon_scale",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(pillBg)
+                            .clickable { onNavigate(tab.screen) }
+                            .padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.desc,
+                            tint = tint,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                },
+                        )
+                        Text(
+                            text = tab.desc,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                            ),
+                            color = tint,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }
@@ -4887,12 +4937,20 @@ private fun MessageItem(
                     }
                 }
                 Box {
-                    val userBubbleShape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp)
+                    val userBubbleShape = RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
                     val bubbleHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                     val bubbleInteraction = remember { MutableInteractionSource() }
                     val bubblePressed by bubbleInteraction.collectIsPressedAsState()
+                    val darkBubble = colors.background.luminance() < 0.5f
+                    val bubbleRestColor = if (darkBubble) colors.primaryContainer else colors.primary
+                    val bubblePressedColor = if (darkBubble) {
+                        colors.primaryContainer.copy(alpha = 0.80f)
+                    } else {
+                        colors.primary.copy(alpha = 0.88f)
+                    }
+                    val bubbleTextColor = if (darkBubble) colors.onPrimaryContainer else colors.onPrimary
                     val bubbleColor by animateColorAsState(
-                        targetValue = if (bubblePressed) colors.secondaryContainer.copy(alpha = 0.72f) else colors.secondaryContainer,
+                        targetValue = if (bubblePressed) bubblePressedColor else bubbleRestColor,
                         animationSpec = tween(90),
                         label = "user_bubble_press_color",
                     )
@@ -4903,8 +4961,9 @@ private fun MessageItem(
                     )
                     Surface(
                         color = bubbleColor,
+                        contentColor = bubbleTextColor,
                         shape = userBubbleShape,
-                        modifier = Modifier.widthIn(max = 310.dp),
+                        modifier = Modifier.widthIn(max = 360.dp),
                     ) {
                         Column(
                             modifier = Modifier
@@ -4923,13 +4982,13 @@ private fun MessageItem(
                                         showContextMenu = true
                                     },
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = 16.dp, vertical = 11.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Text(
                                 text = cleanUserText,
                                 style = MaterialTheme.typography.bodyLarge,
-                                color = colors.onSurface,
+                                color = bubbleTextColor,
                                 maxLines = if (isLong && !expanded) 4 else Int.MAX_VALUE,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -4941,7 +5000,7 @@ private fun MessageItem(
                                     Icon(
                                         imageVector = Icons.Rounded.KeyboardArrowDown,
                                         contentDescription = if (expanded) "Collapse" else "Expand",
-                                        tint = colors.onSurfaceVariant,
+                                        tint = bubbleTextColor.copy(alpha = 0.78f),
                                         modifier = Modifier
                                             .size(20.dp)
                                             .rotate(bubbleArrowDeg),
@@ -6277,7 +6336,7 @@ private fun EmptyChatHero(
         label = "heroBottomClearance",
     )
     val iconSize by animateDpAsState(
-        targetValue = if (isKeyboardOpen) 30.dp else 44.dp,
+        targetValue = if (isKeyboardOpen) 34.dp else 58.dp,
         animationSpec = tween(durationMillis = 200),
         label = "heroIconSize",
     )
@@ -6316,12 +6375,21 @@ private fun EmptyChatHero(
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                Icons.Rounded.AutoAwesome,
-                contentDescription = "New greeting",
-                tint = colors.primary,
-                modifier = Modifier.size(iconSize),
-            )
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .size(iconSize)
+                    .border(1.dp, colors.outline.copy(alpha = 0.75f), RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(16.dp)),
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_splash_logo),
+                    contentDescription = "New greeting",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             Spacer(Modifier.height(titleGap))
             Text(
                 text = if (greeting.isQuote) "“${greeting.headline}”" else greeting.headline,

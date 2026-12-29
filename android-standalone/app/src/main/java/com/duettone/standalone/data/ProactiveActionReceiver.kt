@@ -32,6 +32,20 @@ class ProactiveActionReceiver : BroadcastReceiver() {
             ProactiveManager.ACTION_DISMISS -> {
                 ProactiveManager.recordDismissed(appCtx)
             }
+            ProactiveManager.ACTION_APPROVE -> {
+                val approvalId = intent.getStringExtra(ProactiveManager.EXTRA_APPROVAL_ID).orEmpty()
+                if (approvalId.isNotBlank()) {
+                    runCatching { ProactiveManager.approveApproval(appCtx, approvalId) }
+                }
+                cancelNotification(appCtx, notifId)
+            }
+            ProactiveManager.ACTION_DENY -> {
+                val approvalId = intent.getStringExtra(ProactiveManager.EXTRA_APPROVAL_ID).orEmpty()
+                if (approvalId.isNotBlank()) {
+                    runCatching { ProactiveManager.denyApproval(appCtx, approvalId) }
+                }
+                cancelNotification(appCtx, notifId)
+            }
         }
     }
 

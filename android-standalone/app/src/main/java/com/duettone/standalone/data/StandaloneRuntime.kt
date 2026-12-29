@@ -414,7 +414,7 @@ class StandaloneRuntime(private val context: Context) {
             val legacyRootfs = File(context.filesDir, "rootfs")
             if (legacyRootfs.exists()) {
                 onProgress("Cleaning legacy files...", 0.02f, "$ rm -rf legacy rootfs")
-                legacyRootfs.deleteRecursively()
+                SafeFileDelete.deleteRecursivelyNoFollow(legacyRootfs)
             }
 
             if (!isBootstrapped()) {
@@ -577,10 +577,10 @@ class StandaloneRuntime(private val context: Context) {
 
     suspend fun removeEnvironment(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            if (rootfsDir.exists()) rootfsDir.deleteRecursively()
-            if (sysdataDir.exists()) sysdataDir.deleteRecursively()
+            if (rootfsDir.exists()) SafeFileDelete.deleteRecursivelyNoFollow(rootfsDir)
+            if (sysdataDir.exists()) SafeFileDelete.deleteRecursivelyNoFollow(sysdataDir)
             val legacy = File(context.filesDir, "rootfs")
-            if (legacy.exists()) legacy.deleteRecursively()
+            if (legacy.exists()) SafeFileDelete.deleteRecursivelyNoFollow(legacy)
         }
     }
 
@@ -1195,6 +1195,44 @@ esac
 """
         )
 
+        writeBin(
+            "opencode-signal",
+            """#!/bin/sh
+CMD="${'$'}1"
+[ -z "${'$'}CMD" ] && {
+  echo "Usage: opencode-signal <title> [message...] | list [limit] | status" >&2
+  exit 1
+}
+$guard
+$curlHelper
+case "${'$'}CMD" in
+  help|-h|--help)
+    echo "Usage: opencode-signal <title> [message...] | list [limit] | status" >&2
+    ;;
+  list)
+    LIMIT="${'$'}2"
+    if [ -n "${'$'}LIMIT" ]; then
+      _bridge_req "${'$'}OPENCODE_ANDROID_BRIDGE_URL/proactive/signals?limit=${'$'}LIMIT"
+    else
+      _bridge_req "${'$'}OPENCODE_ANDROID_BRIDGE_URL/proactive/signals"
+    fi
+    ;;
+  status)
+    _bridge_req "${'$'}OPENCODE_ANDROID_BRIDGE_URL/proactive/status"
+    ;;
+  *)
+    TITLE="${'$'}1"
+    shift 1
+    if [ -n "${'$'}*" ]; then
+      printf '%s\n%s\n' "${'$'}TITLE" "${'$'}*" | _bridge_req -X POST --data-binary @- "${'$'}OPENCODE_ANDROID_BRIDGE_URL/proactive/signal"
+    else
+      _bridge_req -X POST --data-raw "${'$'}TITLE" "${'$'}OPENCODE_ANDROID_BRIDGE_URL/proactive/signal"
+    fi
+    ;;
+esac
+"""
+        )
+
         listOf("open", "termux-open", "termux-open-url").forEach { alias ->
             val link = File(localBin, alias)
             runCatching {
@@ -1289,9 +1327,14 @@ esac
         val enabledLines = AiCapability.entries
             .filter { !it.isToggleOnly && AiPermissionManager.isCapabilityAvailable(context, it) }
             .mapNotNull { cap ->
+                val osNote = if (cap.androidPermKind != AndroidPermKind.NONE &&
+                    !AiPermissionManager.hasSystemPermission(context, cap)
+                ) {
+                    " [Android OS permission not granted — bridge will deny until granted]"
+                } else ""
                 when (AiPermissionManager.getPolicy(context, cap)) {
-                    PermissionPolicy.ALLOW_ALWAYS -> "  - `${cap.cliHint}` — ${cap.title} (Allowed)"
-                    PermissionPolicy.ASK -> "  - `${cap.cliHint}` — ${cap.title} (Will prompt user for approval)"
+                    PermissionPolicy.ALLOW_ALWAYS -> "  - `${cap.cliHint}` — ${cap.title} (Allowed)$osNote"
+                    PermissionPolicy.ASK -> "  - `${cap.cliHint}` — ${cap.title} (Will prompt user for approval)$osNote"
                     PermissionPolicy.DENY -> null
                 }
             }
@@ -1322,6 +1365,7 @@ esac
             appendLine("- **Proactive Agent (`proactive`)**: Built-in primary agent for briefings, background monitoring, and autonomous follow-ups. The periodic Heartbeat runs as this agent. Use it when the user wants proactive monitoring or scheduled check-ins.")
             appendLine("- **Persistent Memory (`opencode-memory`)**: Proactively save durable user context — the user's name, preferred language/tone, device/environment details, recurring project facts/repos, or anything the user asks you to remember — using `opencode-memory append <user|memory|topic:name> <fact>`. Commands: `view [user|memory|topic:<name>]`, `search <query>`, `append <target> <fact>`, `patch <target> <old> <new>`, `remove <target> <match>`, `save <target> <text>`. Keep `user` (<=800 chars) and `memory` (<=1200 chars) concise (compact with `patch`/`remove` when near capacity); store deep notes in `topic:<name>`. Never store passwords/secrets.")
             appendLine("- **Scheduled Tasks & Heartbeat (`opencode-cron`, `opencode-heartbeat`)**: For ANY reminder, timer, or scheduled task (e.g. 'remind me in 1 minute', 'at 01:00 PM', 'daily 09:00 AM'), ALWAYS use `opencode-cron` (`in <min> <msg>`, `at <time> <msg>`, `daily <time> <msg>`, `agent-daily <time> <prompt>`, `list`, `delete <id>`) — NEVER use `sleep` hacks. Always report times in the user's local timezone and 12-hr/24-hr clock format from `<device_clock>`.")
+            appendLine("- **Proactive Signals (`opencode-signal`)**: Inject a manual signal into the proactive engine with `opencode-signal <title> [message...]`, inspect the inbox with `opencode-signal list [limit]`, and check engine/approval/digest status with `opencode-signal status`. Signals inform the next Heartbeat decision; they never execute tools automatically. Safe read-only tool proposals require explicit user approval in Settings or the approval notification.")
             append("<!-- OPENCODE-ANDROID-MANAGED-END -->")
         }
     }

@@ -2377,6 +2377,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { api.deleteSession(sessionId) }
                 .onSuccess {
                     prefs.removePinnedSession(sessionId)
+                    val deletedSession = _state.value.sessions.firstOrNull { it.id == sessionId }
+                    val rootSessionId = deletedSession?.parentID?.takeIf { it.isNotBlank() } ?: sessionId
+                    com.duettone.standalone.data.AiPermissionManager.clearSessionGrants(rootSessionId)
+                    if (rootSessionId != sessionId) {
+                        com.duettone.standalone.data.AiPermissionManager.clearSessionGrants(sessionId)
+                    }
                     _state.update { st ->
                         val next = st.sessions.filterNot { it.id == sessionId }
                         val deletedCurrent = st.currentSession?.id == sessionId
@@ -3733,7 +3739,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "rmdir /s /q \"$safeWin\""
         } else {
             val safePosix = targetClean.replace("'", "'\\''")
-            "chmod -R u+w -- '$safePosix' 2>/dev/null; rm -rf -- '$safePosix' && [ ! -e '$safePosix' ]"
+            "rm -rf -- '$safePosix' 2>/dev/null || { find -P -- '$safePosix' -type d -exec chmod u+w {} + 2>/dev/null; rm -rf -- '$safePosix'; } && [ ! -e '$safePosix' ]"
         }
         viewModelScope.launch {
             try {

@@ -3733,7 +3733,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             "rmdir /s /q \"$safeWin\""
         } else {
             val safePosix = targetClean.replace("'", "'\\''")
-            "chmod -R u+w -- '$safePosix' 2>/dev/null; rm -rf -- '$safePosix' && [ ! -e '$safePosix' ]"
+            "rm -rf -- '$safePosix' 2>/dev/null || { find -P -- '$safePosix' -type d -exec chmod u+w {} + 2>/dev/null; rm -rf -- '$safePosix'; } && [ ! -e '$safePosix' ]"
         }
         viewModelScope.launch {
             try {

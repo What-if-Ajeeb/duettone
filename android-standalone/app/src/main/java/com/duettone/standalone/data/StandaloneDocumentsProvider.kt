@@ -67,9 +67,35 @@ class StandaloneDocumentsProvider : DocumentsProvider() {
         return result
     }
 
+    /** True when the resolved path stays inside the app's Debian home. */
+    private fun isWithinBase(file: File): Boolean {
+        val base = runCatching { baseDir().canonicalFile }.getOrNull() ?: return false
+        val target = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        return target == base || target.path.startsWith(base.path + File.separator)
+    }
+
+    /**
+     * Validates the parent directory but not the final path component, so a
+     * symlink entry inside the home can be deleted or renamed without
+     * touching the target it points to.
+     */
+    private fun isEntryWithinBase(file: File): Boolean {
+        val base = runCatching { baseDir().canonicalFile }.getOrNull() ?: return false
+        val abs = file.absoluteFile
+        val name = abs.name
+        if (name.isBlank() || name == "." || name == "..") return false
+        val parent = runCatching { abs.parentFile?.canonicalFile }.getOrNull() ?: return false
+        return parent == base || parent.path.startsWith(base.path + File.separator)
+    }
+
+    private fun isSimpleDisplayName(name: String): Boolean =
+        name.isNotBlank() && name != "." && name != ".." && !name.contains('/') && !name.contains('\\')
+
     override fun queryDocument(documentId: String, projection: Array<out String>?): Cursor {
         val result = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
-        includeFile(result, File(documentId))
+        val file = File(documentId)
+        if (!isWithinBase(file)) return result
+        includeFile(result, file)
         return result
     }
 
@@ -80,7 +106,9 @@ class StandaloneDocumentsProvider : DocumentsProvider() {
     ): Cursor {
         val result = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
         val parent = File(parentDocumentId)
+        if (!isWithinBase(parent)) return result
         parent.listFiles()
+            ?.filter { isWithinBase(it) }
             ?.sortedWith(compareBy<File> { !it.isDirectory }.thenBy { it.name.lowercase() })
             ?.forEach { includeFile(result, it) }
         return result
@@ -92,6 +120,9 @@ class StandaloneDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?,
     ): ParcelFileDescriptor {
         val file = File(documentId)
+        if (!isWithinBase(file)) {
+            throw FileNotFoundException("Outside DuetTone home: $documentId")
+        }
         if (!file.exists() && !mode.contains('w')) {
             throw FileNotFoundException("Missing file: $documentId")
         }
@@ -99,7 +130,11 @@ class StandaloneDocumentsProvider : DocumentsProvider() {
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
-        val target = File(parentDocumentId, displayName)
+        val parent = File(parentDocumentId)
+        if (!isWithinBase(parent)) throw FileNotFoundException("Outside DuetTone home: $parentDocumentId")
+        if (!isSimpleDisplayName(displayName)) throw FileNotFoundException("Invalid name: $displayName")
+        val target = File(parent, displayName)
+        if (!isEntryWithinBase(target) || !isWithinBase(target)) throw FileNotFoundException("Outside DuetTone home: $displayName")
         if (mimeType == Document.MIME_TYPE_DIR) {
             if (!target.mkdirs() && !target.isDirectory) {
                 throw FileNotFoundException("Failed to create directory: $displayName")
@@ -115,14 +150,20 @@ class StandaloneDocumentsProvider : DocumentsProvider() {
 
     override fun deleteDocument(documentId: String) {
         val file = File(documentId)
-        val base = baseDir().canonicalPath
-        if (file.canonicalPath == base) return
-        if (file.isDirectory) file.deleteRecursively() else file.delete()
+        val base = runCatching { baseDir().canonicalFile }.getOrNull() ?: return
+        val canonical = runCatching { file.canonicalFile }.getOrNull()
+        if (canonical == base || !isEntryWithinBase(file)) return
+        if (!SafeFileDelete.deleteRecursivelyNoFollow(file) && file.exists()) {
+            throw FileNotFoundException("Failed to delete: $documentId")
+        }
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val src = File(documentId)
+        if (!isEntryWithinBase(src)) throw FileNotFoundException("Outside DuetTone home: $documentId")
+        if (!isSimpleDisplayName(displayName)) throw FileNotFoundException("Invalid name: $displayName")
         val dst = File(src.parentFile, displayName)
+        if (!isEntryWithinBase(dst)) throw FileNotFoundException("Outside DuetTone home: $displayName")
         if (!src.renameTo(dst)) throw FileNotFoundException("Failed to rename $documentId")
         return dst.absolutePath
     }

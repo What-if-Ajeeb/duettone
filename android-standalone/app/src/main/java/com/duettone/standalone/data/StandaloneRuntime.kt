@@ -414,7 +414,7 @@ class StandaloneRuntime(private val context: Context) {
             val legacyRootfs = File(context.filesDir, "rootfs")
             if (legacyRootfs.exists()) {
                 onProgress("Cleaning legacy files...", 0.02f, "$ rm -rf legacy rootfs")
-                legacyRootfs.deleteRecursively()
+                SafeFileDelete.deleteRecursivelyNoFollow(legacyRootfs)
             }
 
             if (!isBootstrapped()) {
@@ -577,10 +577,10 @@ class StandaloneRuntime(private val context: Context) {
 
     suspend fun removeEnvironment(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            if (rootfsDir.exists()) rootfsDir.deleteRecursively()
-            if (sysdataDir.exists()) sysdataDir.deleteRecursively()
+            if (rootfsDir.exists()) SafeFileDelete.deleteRecursivelyNoFollow(rootfsDir)
+            if (sysdataDir.exists()) SafeFileDelete.deleteRecursivelyNoFollow(sysdataDir)
             val legacy = File(context.filesDir, "rootfs")
-            if (legacy.exists()) legacy.deleteRecursively()
+            if (legacy.exists()) SafeFileDelete.deleteRecursivelyNoFollow(legacy)
         }
     }
 
